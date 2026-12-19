@@ -20,17 +20,18 @@ import {
 import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { useTranslation } from "react-i18next";
-import { supabase } from "../../providers/supabaseClient";
+import { supabase } from "../../../providers/supabaseClient";
 import * as Notifications from "expo-notifications";
 import * as Device from "expo-device";
-import { useAuth } from "../../providers/AuthProvider";
+import { useAuth } from "../../../providers/AuthProvider";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as ImagePicker from "expo-image-picker";
 import * as FileSystem from "expo-file-system";
 import { decode } from "base64-arraybuffer";
-import { countries } from '../../components/countries.js'; 
-import { consultationLanguages } from './constant/consultationLanguages.js';
-import { specializations } from './constant/specializations.js';
+import { countries } from '../../../components/countries.js'; 
+import { consultationLanguages } from '../constant/consultationLanguages.js';
+// ✅ ЗМІНА 1: додано loadSpecializations для завантаження з Supabase
+import { specializations, loadSpecializations, getSpecName } from '../constant/specializations.js';
 import { Image } from 'expo-image';
 import { MotiView, AnimatePresence } from 'moti';
 import { getStyles, COLORS } from './Anketa_Settings.styles.js';
@@ -173,7 +174,11 @@ const Anketa_Settings = ({ route }) => {
   const [country, setCountry] = useState(null);
   const [selectedConsultationLanguages, setSelectedConsultationLanguages] = useState([]);
   const [selectedSpecializations, setSelectedSpecializations] = useState([]);
-  
+
+  // ✅ ЗМІНА 2: окремий стейт для списку спеціальностей з Supabase
+  // До завантаження містить fallback (хардкод), після — актуальні дані з БД
+  const [specializationList, setSpecializationList] = useState([...specializations]);
+
   const [photoUri, setPhotoUri] = useState(null);
   const [diplomaUris, setDiplomaUris] = useState([]);
   const [certificateUris, setCertificateUris] = useState([]);
@@ -232,6 +237,12 @@ const Anketa_Settings = ({ route }) => {
   useEffect(() => {
     const fetchUserProfile = async () => {
       setIsLoadingProfile(true);
+
+      // ✅ ЗМІНА 3: спочатку завантажуємо актуальні спеціальності з Supabase
+      // loadSpecializations() кешує результат — повторні виклики безкоштовні
+      const loaded = await loadSpecializations();
+      setSpecializationList([...loaded]);
+
       try {
         const { data: { user } } = await supabase.auth.getUser();
         if (!user) {
@@ -278,9 +289,21 @@ const Anketa_Settings = ({ route }) => {
           setSelectedConsultationLanguages(communicationLanguages);
           const specializationData = data.specialization ? (Array.isArray(data.specialization) ? data.specialization : JSON.parse(data.specialization)) : [];
           
-          const mappedSpecializations = specializationData.map(value => {
-            const cleanValue = value.replace('categories.', ''); 
-            return specializations.find(spec => spec.value === cleanValue);
+// ✅ ЗМІНА 4: Маппінг, який підтримує як value/slug, так і українські назви з адмінки
+          const mappedSpecializations = specializationData.map(savedItem => {
+            if (!savedItem) return null;
+            
+            // Очищаємо рядок (якщо там є 'categories.') або беремо як є
+            const cleanValue = typeof savedItem === 'string' ? savedItem.replace('categories.', '') : savedItem;
+            
+            // Шукаємо збіг по всіх можливих полях: value, slug, name_uk або name_en
+            return loaded.find(spec => 
+              spec.value === cleanValue || 
+              spec.slug === cleanValue || 
+              spec.name_uk === cleanValue || 
+              spec.name_en === cleanValue ||
+              (typeof cleanValue === 'object' && cleanValue !== null && spec.id === cleanValue.id)
+            );
           }).filter(Boolean);
 
           setSelectedSpecializations(mappedSpecializations);
@@ -498,7 +521,7 @@ const Anketa_Settings = ({ route }) => {
         country: country?.name || null,
         country_timezone: country?.ianaTimezone || null,
         communication_languages: selectedConsultationLanguages,
-        specialization: selectedSpecializations.map(spec => spec.value),
+        specialization: selectedSpecializations.map(spec => spec.name_uk || spec.value),
         experience_years: experienceYears,
         work_location: workLocation.trim() || null,
         achievements: achievements.trim() || null,
@@ -553,7 +576,7 @@ const Anketa_Settings = ({ route }) => {
     setPasswordToDelete("");
     setDeleteErrors({});
     setIsDeleteConfirmationModalVisible(true);
-  }
+  };
 
   const confirmAndDeleteProfile = async () => {
     Keyboard.dismiss();
@@ -617,12 +640,6 @@ const Anketa_Settings = ({ route }) => {
     }
   };
 
-  const showStatusInfo = () => {
-    const title = t('statusInfoTitle');
-    const message = doctorCheckStatus ? t('statusConfirmedDetails') : t('statusPendingDetails');
-    Alert.alert(title, message, [{ text: t('close') }]);
-  };
-
   const getStatusContent = () => {
     if (!isProfileCreated) {
       return {
@@ -675,9 +692,7 @@ const Anketa_Settings = ({ route }) => {
             {doctorCheckStatus !== undefined && (
               <View style={styles.statusSectionContainer}>
                 <View style={styles.doctorStatusContainer(statusContent.colorType)}>
-                  <Text style={styles.doctorStatusText}>
-                    {statusContent.text}
-                  </Text>
+                  <Text style={styles.doctorStatusText}>{statusContent.text}</Text>
                 </View>
                 <TouchableOpacity 
                   onPress={() => Alert.alert(t('statusInfoTitle'), statusContent.infoMessage, [{ text: t('close') }])} 
@@ -727,7 +742,10 @@ const Anketa_Settings = ({ route }) => {
               <PickerButton
                 label={t("select_specialization")}
                 placeholder={t("select_specialization")}
-                text={selectedSpecializations.length > 0 ? selectedSpecializations.map(spec => t(spec.nameKey)).join(", ") : null}
+                text={selectedSpecializations.length > 0
+                  // ✅ відображаємо name_uk якщо є (з БД), інакше i18n ключ
+                  ? selectedSpecializations.map(spec => getSpecName(spec, i18n.language, t)).join(", ")
+                  : null}
                 onPress={() => {
                   openSpecializationModal();
                   if (fieldErrors.specialization) setFieldErrors(p => ({...p, specialization: null}));
@@ -748,7 +766,7 @@ const Anketa_Settings = ({ route }) => {
                 text={experienceYears !== null ? formatYearsText(experienceYears) : null}
                 onPress={openExperienceYearsModal}
               />
-               <PickerButton
+              <PickerButton
                 label={t("consultation_cost")}
                 placeholder={t("select_consultation_cost_placeholder")}
                 text={consultationCost ? `$${consultationCost}` : null}
@@ -794,9 +812,8 @@ const Anketa_Settings = ({ route }) => {
             </Section>
             
             <Section title={t('documents')} delay={400}>
-               <View style={styles.uploadContainer}>
+              <View style={styles.uploadContainer}>
                 <Text style={styles.inputLabel}>{t("upload_diploma")}</Text>
-                
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 10 }}>
                   {diplomaUris.map((uri, index) => (
                     <View key={index} style={{ position: 'relative' }}>
@@ -804,9 +821,7 @@ const Anketa_Settings = ({ route }) => {
                         <Image source={{ uri: uri }} style={[styles.previewImage, { width: 100, height: 100, borderRadius: 8 }]} />
                       </TouchableOpacity>
                       <TouchableOpacity 
-                        style={{
-                          position: 'absolute', top: -5, right: -5, backgroundColor: 'white', borderRadius: 12, borderWidth: 1, borderColor: '#ddd', zIndex: 1
-                        }}
+                        style={{ position: 'absolute', top: -5, right: -5, backgroundColor: 'white', borderRadius: 12, borderWidth: 1, borderColor: '#ddd', zIndex: 1 }}
                         onPress={() => removeImage(uri, setDiplomaUris)}
                       >
                         <Ionicons name="close-circle" size={24} color="#FF5252" />
@@ -814,7 +829,6 @@ const Anketa_Settings = ({ route }) => {
                     </View>
                   ))}
                 </View>
-
                 <TouchableOpacity 
                   style={[styles.uploadButton, { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }]} 
                   onPress={() => pickImages(setDiplomaUris, true)}
@@ -824,9 +838,8 @@ const Anketa_Settings = ({ route }) => {
                 </TouchableOpacity>
               </View>
               
-               <View style={[styles.uploadContainer, { marginTop: 25 }]}>
+              <View style={[styles.uploadContainer, { marginTop: 25 }]}>
                 <Text style={styles.inputLabel}>{t("upload_certificate")}</Text>
-                
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 10 }}>
                   {certificateUris.map((uri, index) => (
                     <View key={index} style={{ position: 'relative' }}>
@@ -834,9 +847,7 @@ const Anketa_Settings = ({ route }) => {
                         <Image source={{ uri: uri }} style={[styles.previewImage, { width: 100, height: 100, borderRadius: 8 }]} />
                       </TouchableOpacity>
                       <TouchableOpacity 
-                        style={{
-                          position: 'absolute', top: -5, right: -5, backgroundColor: 'white', borderRadius: 12, borderWidth: 1, borderColor: '#ddd', zIndex: 1
-                        }}
+                        style={{ position: 'absolute', top: -5, right: -5, backgroundColor: 'white', borderRadius: 12, borderWidth: 1, borderColor: '#ddd', zIndex: 1 }}
                         onPress={() => removeImage(uri, setCertificateUris)}
                       >
                         <Ionicons name="close-circle" size={24} color="#FF5252" />
@@ -844,13 +855,12 @@ const Anketa_Settings = ({ route }) => {
                     </View>
                   ))}
                 </View>
-
                 <TouchableOpacity 
                   style={[styles.uploadButton, { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }]} 
                   onPress={() => pickImages(setCertificateUris, true)}
                 >
-                   <Ionicons name="add-circle-outline" size={20} color="#0EB3EB" style={{marginRight: 8}}/>
-                   <Text style={styles.uploadButtonText}>{t('add_photo')}</Text>
+                  <Ionicons name="add-circle-outline" size={20} color="#0EB3EB" style={{marginRight: 8}}/>
+                  <Text style={styles.uploadButtonText}>{t('add_photo')}</Text>
                 </TouchableOpacity>
               </View>
             </Section>
@@ -885,7 +895,7 @@ const Anketa_Settings = ({ route }) => {
               </AnimatePresence>
             </Section>
 
-           <MotiView
+            <MotiView
               from={{ opacity: 0, translateY: 20 }}
               animate={{ opacity: 1, translateY: 0 }}
               transition={{ type: 'timing', duration: 400, delay: 600 }}
@@ -942,16 +952,12 @@ const Anketa_Settings = ({ route }) => {
               </TouchableOpacity>
             </MotiView>
             
-           <View style={styles.buttonRowContainer}>
+            <View style={styles.buttonRowContainer}>
               <TouchableOpacity style={styles.signOutButton} onPress={confirmSignOut}>
                 <Ionicons name="log-out-outline" size={22} color="#424242" />
                 <Text style={styles.signOutButtonText}>{t("signOut")}</Text>
               </TouchableOpacity>
-              
-              <TouchableOpacity 
-                style={styles.deleteProfileButton} 
-                onPress={handleOpenDeleteModal}
-              >
+              <TouchableOpacity style={styles.deleteProfileButton} onPress={handleOpenDeleteModal}>
                 <Ionicons name="trash-outline" size={22} color={COLORS.danger} />
                 <Text style={styles.deleteProfileButtonText}>{t("deleteProfile_title")}</Text>
               </TouchableOpacity>
@@ -961,48 +967,92 @@ const Anketa_Settings = ({ route }) => {
         </ScrollView>
       )}
 
+      {/* Модалка: країна */}
       <Modal animationType="slide" transparent={true} visible={isCountryModalVisible} onRequestClose={closeCountryModal}>
         <TouchableWithoutFeedback onPress={closeCountryModal}>
-          <View style={styles.centeredView}><View style={[styles.modalView, styles.modalBorder]}><ScrollView style={styles.modalScrollView}>{countries.map(item => (<Pressable key={item.code} style={[styles.countryItem, country?.code === item.code && styles.countryItemSelected]} onPress={() => selectCountry(item)}><Text style={styles.countryEmoji}>{item.emoji}</Text><Text style={[styles.countryName, country?.code === item.code && styles.countryItemTextSelected]}>{item.name}</Text></Pressable>))}</ScrollView><Pressable style={[styles.button, styles.buttonClose]} onPress={closeCountryModal}><Text style={styles.textStyle}>{t("close")}</Text></Pressable></View></View>
+          <View style={styles.centeredView}>
+            <View style={[styles.modalView, styles.modalBorder]}>
+              <ScrollView style={styles.modalScrollView}>
+                {countries.map(item => (
+                  <Pressable key={item.code} style={[styles.countryItem, country?.code === item.code && styles.countryItemSelected]} onPress={() => selectCountry(item)}>
+                    <Text style={styles.countryEmoji}>{item.emoji}</Text>
+                    <Text style={[styles.countryName, country?.code === item.code && styles.countryItemTextSelected]}>{item.name}</Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+              <Pressable style={[styles.button, styles.buttonClose]} onPress={closeCountryModal}>
+                <Text style={styles.textStyle}>{t("close")}</Text>
+              </Pressable>
+            </View>
+          </View>
         </TouchableWithoutFeedback>
       </Modal>
 
+      {/* Модалка: мова інтерфейсу */}
       <Modal animationType="slide" transparent={true} visible={isGeneralLanguageModalVisible} onRequestClose={closeGeneralLanguageModal}>
-          <TouchableWithoutFeedback onPress={closeGeneralLanguageModal}>
-            <View style={styles.centeredView}><View style={[styles.languageModalContent, styles.modalBorder]}><ScrollView>{generalAppLanguages.map(lang => (<Pressable key={lang.code} style={styles.languageOption} onPress={() => handleGeneralLanguageSelect(lang.code)}><Text style={[styles.languageOptionText, i18n.language === lang.code && styles.countryItemTextSelected]}>{t(lang.nameKey)}</Text></Pressable>))}</ScrollView><Pressable style={[styles.button, styles.buttonClose]} onPress={closeGeneralLanguageModal}><Text style={styles.textStyle}>{t("close")}</Text></Pressable></View></View>
-          </TouchableWithoutFeedback>
+        <TouchableWithoutFeedback onPress={closeGeneralLanguageModal}>
+          <View style={styles.centeredView}>
+            <View style={[styles.languageModalContent, styles.modalBorder]}>
+              <ScrollView>
+                {generalAppLanguages.map(lang => (
+                  <Pressable key={lang.code} style={styles.languageOption} onPress={() => handleGeneralLanguageSelect(lang.code)}>
+                    <Text style={[styles.languageOptionText, i18n.language === lang.code && styles.countryItemTextSelected]}>{t(lang.nameKey)}</Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+              <Pressable style={[styles.button, styles.buttonClose]} onPress={closeGeneralLanguageModal}>
+                <Text style={styles.textStyle}>{t("close")}</Text>
+              </Pressable>
+            </View>
+          </View>
+        </TouchableWithoutFeedback>
       </Modal>
 
+      {/* Модалка: мова консультацій */}
       <Modal animationType="slide" transparent={true} visible={isConsultationLanguageModalVisible} onRequestClose={closeConsultationLanguageModal}>
-        <TouchableWithoutFeedback onPress={closeConsultationLanguageModal}><View style={styles.centeredView}><View style={[styles.languageModalContent, styles.modalBorder]}><ScrollView>{consultationLanguages.map(lang => (<Pressable key={lang.code} style={styles.languageOption} onPress={() => toggleConsultationLanguageSelect(lang.code)}><Text style={[styles.languageOptionText, selectedConsultationLanguages.includes(lang.code) && styles.countryItemTextSelected]}>{lang.emoji} {t(lang.name)}</Text></Pressable>))}</ScrollView><Pressable style={[styles.button, styles.buttonClose]} onPress={closeConsultationLanguageModal}><Text style={styles.textStyle}>{t("close")}</Text></Pressable></View></View></TouchableWithoutFeedback>
+        <TouchableWithoutFeedback onPress={closeConsultationLanguageModal}>
+          <View style={styles.centeredView}>
+            <View style={[styles.languageModalContent, styles.modalBorder]}>
+              <ScrollView>
+                {consultationLanguages.map(lang => (
+                  <Pressable key={lang.code} style={styles.languageOption} onPress={() => toggleConsultationLanguageSelect(lang.code)}>
+                    <Text style={[styles.languageOptionText, selectedConsultationLanguages.includes(lang.code) && styles.countryItemTextSelected]}>
+                      {lang.emoji} {t(lang.name)}
+                    </Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+              <Pressable style={[styles.button, styles.buttonClose]} onPress={closeConsultationLanguageModal}>
+                <Text style={styles.textStyle}>{t("close")}</Text>
+              </Pressable>
+            </View>
+          </View>
+        </TouchableWithoutFeedback>
       </Modal>
-      
+
+      {/* ✅ ЗМІНА 5: Модалка спеціальностей — використовує specializationList (стейт з Supabase) */}
       <Modal animationType="slide" transparent={true} visible={isSpecializationModalVisible} onRequestClose={closeSpecializationModal}>
         <TouchableWithoutFeedback onPress={closeSpecializationModal}>
           <View style={styles.centeredView}>
             <View style={[styles.modalView, styles.modalBorder]}>
               <ScrollView>
-                <Text style={styles.modalTitle}> {t("select_specialization")}</Text>
-                {specializations.map(spec => (
+                <Text style={styles.modalTitle}>{t("select_specialization")}</Text>
+                {specializationList.map(spec => (
                   <Pressable 
                     key={spec.value} 
-                    style={[
-                      styles.countryItem,
-                      selectedSpecializations.some(s => s.value === spec.value) && styles.countryItemSelected,
-                    ]} 
+                    style={[styles.countryItem, selectedSpecializations.some(s => s.value === spec.value) && styles.countryItemSelected]} 
                     onPress={() => {
                       toggleSpecializationSelect(spec);
                       if (fieldErrors.specialization) setFieldErrors(p => ({...p, specialization: null}));
                     }}
                   >
-                    <Text style={[
-                      styles.countryName, 
-                      selectedSpecializations.some(s => s.value === spec.value) && styles.countryItemTextSelected
-                    ]}>
-                       {t(spec.nameKey)}
+                    <Text style={[styles.countryName, selectedSpecializations.some(s => s.value === spec.value) && styles.countryItemTextSelected]}>
+                      {/* якщо є name_uk з БД — показуємо його; інакше i18n ключ (fallback) */}
+                      {getSpecName(spec, i18n.language, t)}
                     </Text>
                     {selectedSpecializations.some(s => s.value === spec.value) && 
-                      <Ionicons name="checkmark-circle" size={24} color="#0EB3EB" style={styles.checkmarkIcon} />}
+                      <Ionicons name="checkmark-circle" size={24} color="#0EB3EB" style={styles.checkmarkIcon} />
+                    }
                   </Pressable>
                 ))}
               </ScrollView>
@@ -1014,10 +1064,27 @@ const Anketa_Settings = ({ route }) => {
         </TouchableWithoutFeedback>
       </Modal>
 
+      {/* Модалка: досвід */}
       <Modal animationType="slide" transparent={true} visible={isExperienceYearsModalVisible} onRequestClose={closeExperienceYearsModal}>
-        <TouchableWithoutFeedback onPress={closeExperienceYearsModal}><View style={styles.centeredView}><View style={[styles.modalContentYears, styles.modalBorder]}><ScrollView style={styles.pickerScrollView}>{experienceYearsOptions.map(year => (<Pressable key={year} style={[styles.pickerOption, experienceYears === year && styles.pickerOptionSelected]} onPress={() => selectExperienceYears(year)}><Text style={[styles.pickerOptionText, experienceYears === year && styles.countryItemTextSelected]}>{formatYearsText(year)}</Text></Pressable>))}</ScrollView><Pressable style={[styles.button, styles.buttonClose]} onPress={closeExperienceYearsModal}><Text style={styles.textStyle}>{t("close")}</Text></Pressable></View></View></TouchableWithoutFeedback>
+        <TouchableWithoutFeedback onPress={closeExperienceYearsModal}>
+          <View style={styles.centeredView}>
+            <View style={[styles.modalContentYears, styles.modalBorder]}>
+              <ScrollView style={styles.pickerScrollView}>
+                {experienceYearsOptions.map(year => (
+                  <Pressable key={year} style={[styles.pickerOption, experienceYears === year && styles.pickerOptionSelected]} onPress={() => selectExperienceYears(year)}>
+                    <Text style={[styles.pickerOptionText, experienceYears === year && styles.countryItemTextSelected]}>{formatYearsText(year)}</Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+              <Pressable style={[styles.button, styles.buttonClose]} onPress={closeExperienceYearsModal}>
+                <Text style={styles.textStyle}>{t("close")}</Text>
+              </Pressable>
+            </View>
+          </View>
+        </TouchableWithoutFeedback>
       </Modal>
 
+      {/* Модалка: вартість консультації */}
       <Modal animationType="slide" transparent={true} visible={isCostModalVisible} onRequestClose={closeCostModal}>
         <TouchableWithoutFeedback onPress={closeCostModal}>
           <View style={styles.centeredView}>
@@ -1046,19 +1113,40 @@ const Anketa_Settings = ({ route }) => {
         </TouchableWithoutFeedback>
       </Modal>
 
+      {/* Модалка: інфо про оплату */}
       <Modal animationType="fade" transparent={true} visible={isBankInfoModalVisible} onRequestClose={() => setBankInfoModalVisible(false)}>
-        <TouchableWithoutFeedback onPress={() => setBankInfoModalVisible(false)}><View style={styles.centeredView}><TouchableWithoutFeedback><View style={[styles.modalView, styles.modalBorder]}><Text style={styles.modalTitle}>{t("paymentInfoTitle")}</Text><Text style={styles.infoModalText}>• {t("ibanInstruction")}</Text><Text style={styles.infoModalText}>• {t("commissionInfo")}</Text><Text style={styles.infoModalText}>• {t("paymentCondition")}</Text><Pressable style={[styles.button, styles.buttonClose, { marginTop: 20 }]} onPress={() => setBankInfoModalVisible(false)}><Text style={styles.textStyle}>{t("close")}</Text></Pressable></View></TouchableWithoutFeedback></View></TouchableWithoutFeedback>
+        <TouchableWithoutFeedback onPress={() => setBankInfoModalVisible(false)}>
+          <View style={styles.centeredView}>
+            <TouchableWithoutFeedback>
+              <View style={[styles.modalView, styles.modalBorder]}>
+                <Text style={styles.modalTitle}>{t("paymentInfoTitle")}</Text>
+                <Text style={styles.infoModalText}>• {t("ibanInstruction")}</Text>
+                <Text style={styles.infoModalText}>• {t("commissionInfo")}</Text>
+                <Text style={styles.infoModalText}>• {t("paymentCondition")}</Text>
+                <Pressable style={[styles.button, styles.buttonClose, { marginTop: 20 }]} onPress={() => setBankInfoModalVisible(false)}>
+                  <Text style={styles.textStyle}>{t("close")}</Text>
+                </Pressable>
+              </View>
+            </TouchableWithoutFeedback>
+          </View>
+        </TouchableWithoutFeedback>
       </Modal>
-      
+
+      {/* Модалка: перегляд зображення */}
       <Modal animationType="fade" transparent={true} visible={isImageModalVisible} onRequestClose={closeImageModal}>
-        <TouchableWithoutFeedback onPress={closeImageModal}><View style={styles.fullScreenImageModalOverlay}>{selectedImageUri && <Image source={{ uri: selectedImageUri }} style={styles.fullScreenImage} resizeMode="contain" />}<TouchableOpacity style={styles.closeImageModalButton} onPress={closeImageModal}><Ionicons name="close-circle" size={40} color="white" /></TouchableOpacity></View></TouchableWithoutFeedback>
+        <TouchableWithoutFeedback onPress={closeImageModal}>
+          <View style={styles.fullScreenImageModalOverlay}>
+            {selectedImageUri && <Image source={{ uri: selectedImageUri }} style={styles.fullScreenImage} resizeMode="contain" />}
+            <TouchableOpacity style={styles.closeImageModalButton} onPress={closeImageModal}>
+              <Ionicons name="close-circle" size={40} color="white" />
+            </TouchableOpacity>
+          </View>
+        </TouchableWithoutFeedback>
       </Modal>
-      
+
+      {/* Модалка: видалення акаунту */}
       <Modal animationType="fade" transparent={true} visible={isDeleteConfirmationModalVisible} onRequestClose={() => setIsDeleteConfirmationModalVisible(false)}>
-        <KeyboardAvoidingView 
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
-          style={styles.centeredView}
-        >
+        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={styles.centeredView}>
           <TouchableWithoutFeedback onPress={() => setIsDeleteConfirmationModalVisible(false)}>
             <View style={styles.centeredView}>
               <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
@@ -1073,10 +1161,7 @@ const Anketa_Settings = ({ route }) => {
                         placeholder={t("email")}
                         placeholderTextColor="#B0BEC5"
                         value={emailToDelete}
-                        onChangeText={(text) => {
-                          setEmailToDelete(text);
-                          if (deleteErrors.email) setDeleteErrors(p => ({...p, email: null}));
-                        }}
+                        onChangeText={(text) => { setEmailToDelete(text); if (deleteErrors.email) setDeleteErrors(p => ({...p, email: null})); }}
                         autoCapitalize="none"
                         keyboardType="email-address"
                       />
@@ -1097,10 +1182,7 @@ const Anketa_Settings = ({ route }) => {
                         placeholder={t("password")}
                         placeholderTextColor="#B0BEC5"
                         value={passwordToDelete}
-                        onChangeText={(text) => {
-                          setPasswordToDelete(text);
-                          if (deleteErrors.password) setDeleteErrors(p => ({...p, password: null}));
-                        }}
+                        onChangeText={(text) => { setPasswordToDelete(text); if (deleteErrors.password) setDeleteErrors(p => ({...p, password: null})); }}
                         secureTextEntry
                       />
                     </View>
@@ -1120,10 +1202,7 @@ const Anketa_Settings = ({ route }) => {
                   >
                     {isDeletingProfile ? <ActivityIndicator color="#fff" /> : <Text style={styles.textStyle}>{t("confirm_delete")}</Text>}
                   </TouchableOpacity>
-                  <Pressable
-                    style={[styles.button, styles.buttonClose, { marginTop: 10 }]}
-                    onPress={() => setIsDeleteConfirmationModalVisible(false)}
-                  >
+                  <Pressable style={[styles.button, styles.buttonClose, { marginTop: 10 }]} onPress={() => setIsDeleteConfirmationModalVisible(false)}>
                     <Text style={styles.textStyle}>{t("cancel")}</Text>
                   </Pressable>
                 </View>

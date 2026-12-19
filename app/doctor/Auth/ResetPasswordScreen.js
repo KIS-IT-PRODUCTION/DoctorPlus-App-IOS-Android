@@ -17,9 +17,9 @@ import {
 import { StatusBar } from "expo-status-bar";
 import { Ionicons } from "@expo/vector-icons";
 import { useNavigation, useRoute } from "@react-navigation/native";
-import { useAuth } from "../../providers/AuthProvider";
+import { useAuth } from "../../../providers/AuthProvider";
 import { useTranslation } from "react-i18next";
-import { supabase } from "../../providers/supabaseClient";
+import { supabase } from "../../../providers/supabaseClient";
 
 const { width, height } = Dimensions.get("window");
 const isLargeScreen = width > 768;

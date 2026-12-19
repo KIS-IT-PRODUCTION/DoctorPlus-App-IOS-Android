@@ -7,7 +7,7 @@ export default {
     "name": "Doctor Plus",
     "slug": "DOCTOR",
     "scheme": "doctor",
-    "version": "1.0.7",
+    "version": "1.0.9",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -27,6 +27,7 @@ export default {
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "app.doctor.plus",
+      "buildNumber": "4",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "NSPhotoLibraryUsageDescription": "Allow $(PRODUCT_NAME) to access your photos for profile photo, diploma, or certificate selection.",

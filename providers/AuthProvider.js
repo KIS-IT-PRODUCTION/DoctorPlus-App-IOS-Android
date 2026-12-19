@@ -4,10 +4,13 @@ import React, {
   useEffect,
   useContext,
   useCallback,
+  useRef,
 } from "react";
 import { supabase } from "./supabaseClient";
+import { AppState } from "react-native";
 
 const AuthContext = createContext();
+const ROLE_FETCH_TIMEOUT = 8000; // 8 секунд максимум на визначення ролі
 
 export const AuthProvider = ({ children }) => {
   const [session, setSession] = useState(null);
@@ -15,16 +18,66 @@ export const AuthProvider = ({ children }) => {
   const [userRole, setUserRole] = useState(null);
   const [authError, setAuthError] = useState(null);
 
+  // Реф щоб не запускати fetchUserRole паралельно
+  const isFetchingRole = useRef(false);
+  // Реф для таймауту безпеки
+  const roleTimeoutRef = useRef(null);
+
+  // AppState — керуємо авто-рефрешем токена
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', async (state) => {
+      if (state === 'active') {
+        supabase.auth.startAutoRefresh();
+
+        // Коли повертаємось з фону — перевіряємо сесію
+        // щоб гарантовано оновити стан якщо onAuthStateChange не спрацював
+        try {
+          const { data: { session: freshSession } } = await supabase.auth.getSession();
+          setSession(prev => {
+            // Оновлюємо тільки якщо сесія змінилась
+            if (JSON.stringify(prev?.user?.id) !== JSON.stringify(freshSession?.user?.id)) {
+              return freshSession;
+            }
+            return prev;
+          });
+        } catch (e) {
+          console.warn("AuthProvider: AppState refresh error:", e.message);
+        }
+      } else {
+        supabase.auth.stopAutoRefresh();
+      }
+    });
+
+    return () => subscription.remove();
+  }, []);
+
   const fetchUserRole = useCallback(async (userSession) => {
-    console.log("AuthProvider: fetchUserRole called. Session present:", !!userSession);
-userRole
-    if (!userSession || !userSession.user) {
-      console.log("AuthProvider: fetchUserRole - No user session. Setting role to null.");
+    if (!userSession?.user) {
       setUserRole(null);
       return;
     }
 
-    console.log(`AuthProvider: fetchUserRole - Checking user role for User ID: ${userSession.user.id}, Email: ${userSession.user.email}`);
+    // Якщо вже виконується — не запускаємо ще раз
+    if (isFetchingRole.current) {
+      console.log("AuthProvider: fetchUserRole already in progress, skipping.");
+      return;
+    }
+
+    isFetchingRole.current = true;
+
+    // Скидаємо старий таймаут
+    if (roleTimeoutRef.current) clearTimeout(roleTimeoutRef.current);
+
+    // Таймаут безпеки — якщо БД не відповідає, не зависаємо
+    roleTimeoutRef.current = setTimeout(() => {
+      console.warn("AuthProvider: fetchUserRole timeout! Forcing loading=false.");
+      isFetchingRole.current = false;
+      setLoading(false);
+      // Якщо роль досі null і немає помилки — ставимо patient як fallback
+      setUserRole(prev => prev === null ? 'patient' : prev);
+    }, ROLE_FETCH_TIMEOUT);
+
+    console.log(`AuthProvider: fetchUserRole - User ID: ${userSession.user.id}`);
     try {
       const { data: doctorData, error: doctorError } = await supabase
         .from("profile_doctor")
@@ -33,95 +86,91 @@ userRole
         .single();
 
       if (doctorError && doctorError.code === "PGRST116") {
-        console.log("AuthProvider: fetchUserRole - Doctor profile NOT found (PGRST116). Setting role to 'patient'.");
         setUserRole("patient");
       } else if (doctorError) {
-        console.error("AuthProvider: fetchUserRole - Error fetching doctor profile:", doctorError.message);
+        console.error("AuthProvider: fetchUserRole error:", doctorError.message);
         setAuthError(doctorError);
         setUserRole(null);
       } else if (doctorData) {
-        console.log("AuthProvider: fetchUserRole - Doctor profile FOUND. Setting role to 'doctor'.");
         setUserRole("doctor");
       } else {
-        console.log("AuthProvider: fetchUserRole - Doctor profile data is null but no specific error. Setting role to 'patient'.");
         setUserRole("patient");
       }
     } catch (error) {
-      console.error("AuthProvider: fetchUserRole - Unexpected error during role fetch:", error.message);
+      console.error("AuthProvider: fetchUserRole unexpected error:", error.message);
       setAuthError(error);
       setUserRole(null);
+    } finally {
+      // Скасовуємо таймаут, бо завершились нормально
+      if (roleTimeoutRef.current) {
+        clearTimeout(roleTimeoutRef.current);
+        roleTimeoutRef.current = null;
+      }
+      isFetchingRole.current = false;
     }
   }, []);
-useEffect(() => {
+
+  useEffect(() => {
     let authSubscription = null;
 
     const initializeAuth = async () => {
-      console.log("AuthProvider: Initializing authentication process...");
-      setLoading(true); 
+      console.log("AuthProvider: Initializing...");
+      setLoading(true);
       setAuthError(null);
 
       try {
         const { data: { session: initialSession }, error: sessionError } = await supabase.auth.getSession();
-        console.log("AuthProvider: Initial session check completed.");
 
         if (sessionError) {
-          console.error("AuthProvider: Error getting initial session:", sessionError.message);
+          console.error("AuthProvider: Session error:", sessionError.message);
           setAuthError(sessionError);
         }
 
         setSession(initialSession);
-        await fetchUserRole(initialSession); 
+        await fetchUserRole(initialSession);
 
         const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, currentSession) => {
-          console.log(`\n--- AuthProvider: Auth state changed! Event: ${_event} ---`);
-
-        
+          console.log(`AuthProvider: Auth event: ${_event}`);
           setAuthError(null);
-
           setSession(currentSession);
-          await fetchUserRole(currentSession); 
 
-          setLoading(false); 
-          console.log("--- AuthProvider: Auth state change processed. ---\n");
-          
+          // При TOKEN_REFRESHED роль вже відома — не перезапитуємо БД
+          if (_event === 'TOKEN_REFRESHED') {
+            console.log("AuthProvider: Token refreshed, skipping role re-fetch.");
+            setLoading(false);
+            return;
+          }
+
+          await fetchUserRole(currentSession);
+          setLoading(false);
         });
-        authSubscription = subscription;
 
+        authSubscription = subscription;
       } catch (error) {
-        console.error("AuthProvider: Critical error during auth initialization:", error.message);
+        console.error("AuthProvider: Critical error:", error.message);
         setAuthError(error);
       } finally {
-        setLoading(false); 
-        console.log("AuthProvider: Authentication initialization finished.");
+        setLoading(false);
       }
     };
 
     initializeAuth();
 
     return () => {
-      console.log("AuthProvider: Cleaning up auth subscription on unmount.");
-      if (authSubscription) {
-        authSubscription.unsubscribe();
-      }
+      if (authSubscription) authSubscription.unsubscribe();
+      if (roleTimeoutRef.current) clearTimeout(roleTimeoutRef.current);
     };
   }, [fetchUserRole]);
 
   const signIn = useCallback(async (email, password) => {
-    console.log("AuthProvider: Attempting to sign in user:", email);
     setLoading(true);
     setAuthError(null);
     try {
       const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-      if (error) {
-        setAuthError(error);
-        console.error("AuthProvider: signIn error:", error.message);
-        return { success: false, error };
-      }
-      console.log("AuthProvider: signIn successful. Data:", data ? "present" : "absent");
+      if (error) { setAuthError(error); return { success: false, error }; }
       return { success: true, data };
     } catch (error) {
       setAuthError(error);
-      console.error("AuthProvider: signIn unexpected error:", error.message);
       return { success: false, error };
     } finally {
       setLoading(false);
@@ -129,46 +178,27 @@ useEffect(() => {
   }, []);
 
   const signUp = useCallback(async (email, password, isDoctor) => {
-    console.log("AuthProvider: Attempting to sign up user:", email, "Is Doctor:", isDoctor);
     setLoading(true);
     setAuthError(null);
     try {
       const { data: authData, error: authError } = await supabase.auth.signUp({ email, password });
-
-      if (authError) {
-        console.error("AuthProvider signUp error:", authError.message);
-        setAuthError(authError);
-        return { success: false, error: authError };
-      }
+      if (authError) { setAuthError(authError); return { success: false, error: authError }; }
 
       const user = authData.user;
       if (!user) {
-        const noUserError = new Error("User not created after sign up.");
-        console.error("AuthProvider: No user object after sign up.");
-        setAuthError(noUserError);
-        return { success: false, error: noUserError };
+        const err = new Error("User not created after sign up.");
+        setAuthError(err);
+        return { success: false, error: err };
       }
 
-      console.log("AuthProvider: User signed up successfully. User ID:", user.id);
-
       if (isDoctor) {
-        console.log("AuthProvider: Creating doctor profile for user:", user.id);
         const { error: doctorProfileError } = await supabase
           .from('profile_doctor')
-          .insert([
-            { user_id: user.id }
-          ]);
-
-        if (doctorProfileError) {
-          console.error("AuthProvider: Error creating doctor profile:", doctorProfileError.message);
-          setAuthError(doctorProfileError);
-          throw doctorProfileError;
-        }
-        console.log("AuthProvider: Doctor profile created successfully.");
+          .insert([{ user_id: user.id }]);
+        if (doctorProfileError) { setAuthError(doctorProfileError); throw doctorProfileError; }
       }
       return { success: true, data: authData };
     } catch (error) {
-      console.error("AuthProvider: Full sign-up process error:", error.message);
       setAuthError(error);
       return { success: false, error };
     } finally {
@@ -177,47 +207,30 @@ useEffect(() => {
   }, []);
 
   const signOut = useCallback(async () => {
-    console.log("AuthProvider: Attempting to sign out user.");
     setLoading(true);
     setAuthError(null);
     try {
       const { error } = await supabase.auth.signOut();
-      if (error) {
-        setAuthError(error);
-        console.error("AuthProvider: signOut error:", error.message);
-        return { success: false, error };
-      }
-      console.log("AuthProvider: signOut successful.");
-      setSession(null); 
-      setUserRole(null); 
+      if (error) { setAuthError(error); return { success: false, error }; }
+      setSession(null);
+      setUserRole(null);
       return { success: true };
     } catch (error) {
       setAuthError(error);
-      console.error("AuthProvider: signOut unexpected error:", error.message);
       return { success: false, error };
     } finally {
       setLoading(false);
     }
   }, []);
 
-  const value = {
-    session,
-    loading, 
-    userRole,
-    authError,
-    signIn,
-    signUp,
-    signOut,
-  };
+  const value = { session, loading, userRole, authError, signIn, signUp, signOut };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
 
 export const useAuth = () => {
   const context = useContext(AuthContext);
-  if (context === undefined) {
-    throw new Error('useAuth must be used within an AuthProvider');
-  }
+  if (context === undefined) throw new Error('useAuth must be used within an AuthProvider');
   return context;
 };
 

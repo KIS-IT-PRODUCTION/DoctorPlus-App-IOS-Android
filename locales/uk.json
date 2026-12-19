@@ -18,7 +18,6 @@
   "english": "🇬🇧 Англійська",
   "polish": "🇵🇱 Польська",
   "german": "🇩🇪 Німецька",
-
   "login_greeting": "Вхід",
   "login_subtitle": "Ласкаво просимо! Увійдіть, щоб продовжити.",
   "registration_subtitle": "Почніть дбати про себе — зареєструвавшись!",
@@ -31,6 +30,14 @@
   "password": "Пароль",
   "email": "Електронна пошта",
   "fullname_placeholder_doc": "Прізвище, Ім'я, По батькові",
+  "consultation_completed_title": "Консультацію завершено ✅",
+  "consultation_feedback": "Відгук про консультацію",
+  "did_consultation_occur": "Чи відбулася консультація?",
+  "did_start_on_time": "Чи почалася консультація вчасно?",
+  "your_feedback": "Ваш коментар про пацієнта",
+  "feedback_placeholder": "Напишіть кілька слів...",
+  "feedback_saved": "Відгук успішно збережено!",
+  "leave_feedback": "Залишити відгук",
 
   "loginScreen": {
     "welcomeTitle": "Ласкаво просимо!",
@@ -74,7 +81,7 @@
   "select_country_modal_title": "Виберіть країну",
   "select_specialization": "Виберіть спеціалізацію",
   "select_specialization_modal_title": "Виберіть спеціалізацію",
-  "chooseDoctorSpecialization": "Виберіть спеціалізацію лікаря",
+  "chooseDoctorSpecialization": "Оберіть спеціалізацію лікаря",
   "consultation_cost": "Вартість консультації",
   "consultation_choose": "Виберіть вартість консультації",
   "consultation_cost_range": "Вартість консультації (від і до)",
@@ -817,7 +824,7 @@
   "add_meet_link_title": "Додати посилання на зустріч",
   "enter_meet_link": "Введіть посилання на Google Meet / Zoom тощо.",
   "save": "Зберегти",
-  "join_meet": "Відкрити посилання",
+  "join_meet": "Розпочати консультацію",
   "update_meet_link": "Змінити ",
   "meet_link_updated_body": "Пацієнту надіслано оновлене посилання на зустріч.",
   "link": "Посилання",
@@ -908,7 +915,7 @@
     "feedback_submitted_successfully": "Відгук успішно надіслано!"
   },
   "you_have_successfully_booked_the_slot_for": "Ви успішно записалися на консультацію",
-  "are_you_sure_you_want_to_book_for": "Ви впевнені, що хочете записатися на консультацію?",
+  "are_you_sure_you_want_to_book_for": "Ви впевнені, що хочете записатися на консультацію? Вартість консультації",
   "admin_announcement_label": "Оголошення адміністратора",
   "submit": "Відправити",
   "leave_feedback_button": "Залишити відгук",
@@ -947,7 +954,7 @@
     "status_confirmed_title": "Підтверджено",
     "status_rejected_title": "Відхилено",
   "deleteProfile_title": "Видалити",
-  "pay_and_hold_funds": "Підтвердити",
+  "pay_and_hold_funds": "Оплатити консультацію",
   "funds_are_held": "Кошти утримуються",
   "paid_successfully": "Оплачено успішно",
   "confirm_consultation_and_pay": "Підтвердити та оплатити",
@@ -992,5 +999,10 @@
   "error_network_failed": "Помилка мережі",
   "error_unknown_login": "Невідома помилка",
   "hello": "Привіт",
-  "how_are_you_feeling": "Як ви себе почуваєте?"
+  "how_are_you_feeling": "Як ви себе почуваєте?",
+  "cancel_payment": "відмовитись від оплати",
+  "cancel_booking_title": "Відмовитись від оплати?",
+  "cancel_booking_desc": "Ви впевнені? Бронь буде скасовано, і лікар отримає сповіщення.",
+  "booking_cancelled": "Бронь скасована",
+  "cancelled_by_you_title": "Ви скасували консультацію"
 }

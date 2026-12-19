@@ -29,6 +29,15 @@
   "password": "Password",
   "email": "Email",
   "fullname_placeholder_doc": "Last Name, First Name, Patronymic",
+  "consultation_completed_title": "Consultation Completed ✅",
+  "consultation_feedback": "Consultation Feedback",
+  "did_consultation_occur": "Did the consultation occur?",
+  "did_start_on_time": "Did the consultation start on time?",
+  "your_feedback": "Your comment about the patient",
+  "feedback_placeholder": "Write a few words...",
+  "feedback_saved": "Feedback saved successfully!",
+  "leave_feedback": "Leave Feedback",
+
   "loginScreen": {
     "welcomeTitle": "Welcome!",
     "enterEmail": "Enter email",

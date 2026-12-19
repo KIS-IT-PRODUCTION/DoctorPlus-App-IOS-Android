@@ -16,95 +16,29 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { useNavigation } from "@react-navigation/native";
 import { useTranslation } from "react-i18next";
-import { supabase } from "../providers/supabaseClient";
+import { supabase } from "../../../providers/supabaseClient";
 
-// --- GLOBAL CONSTANTS AND SCALING FUNCTIONS ---
+// ✅ ЗМІНА 1: динамічний завантажувач замість хардкоду
+import { specializations as specializationsProxy, loadSpecializations, getSpecName } from "../../doctor/constant/specializations.js";
+
 const { width, height } = Dimensions.get("window");
 const scale = (size) => (width / 375) * size;
 const verticalScale = (size) => (height / 812) * size;
 const moderateScale = (size, factor = 0.5) => size + (scale(size) - size) * factor;
 
-// --- DATA LISTS (SPECIALIZATIONS, FLAGS) ---
-const specializationsList = [
-  { value: "general_practitioner", nameKey: "general_practitioner" },
-  { value: "pediatrician", nameKey: "pediatrician" },
-  { value: "cardiologist", nameKey: "cardiologist" },
-  { value: "dermatologist", nameKey: "dermatologist" },
-  { value: "neurologist", nameKey: "neurologist" },
-  { value: "surgeon", nameKey: "surgeon" },
-  { value: "psychiatrist", nameKey: "psychiatrist" },
-  { value: "dentist", nameKey: "dentist" },
-  { value: "ophthalmologist", nameKey: "ophthalmologist" },
-  { value: "ent_specialist", nameKey: "categories.ent_specialist" },
-  { value: "gastroenterologist", nameKey: "gastroenterologist" },
-  { value: "endocrinologist", nameKey: "endocrinologist" },
-  { value: "oncologist", nameKey: "oncologist" },
-  { value: "allergist", nameKey: "allergist" },
-  { value: "physiotherapist", nameKey: "physiotherapist" },
-  { value: "traumatologist", nameKey: "traumatologist" },
-  { value: "gynecologist", nameKey: "gynecologist" },
-  { value: "urologist", nameKey: "urologist" },
-  { value: "pulmonologist", nameKey: "pulmonologist" },
-  { value: "nephrologist", nameKey: "nephrologist" },
-  { value: "rheumatologist", nameKey: "rheumatologist" },
-  { value: "infectiousDiseasesSpecialist", nameKey: "infectiousDiseasesSpecialist" },
-  { value: "psychologist", nameKey: "psychologist" },
-  { value: "nutritionist", nameKey: "nutritionist" },
-  { value: "radiologist", nameKey: "radiologist" },
-  { value: "anesthesiologist", nameKey: "anesthesiologist" },
-  { value: "oncologist_radiation", nameKey: "oncologist_radiation" },
-  { value: "endoscopy_specialist", nameKey: "endoscopy_specialist" },
-  { value: "ultrasound_specialist", nameKey: "ultrasound_specialist" },
-  { value: "laboratory_diagnostician", nameKey: "laboratory_diagnostician" },
-  { value: "immunologist", nameKey: "immunologist" },
-  { value: "genetics_specialist", nameKey: "genetics_specialist" },
-  { value: "geriatrician", nameKey: "geriatrician" },
-  { value: "toxicologist", nameKey: "toxicologist" },
-  { value: "forensic_expert", nameKey: "forensic_expert" },
-  { value: "epidemiologist", nameKey: "epidemiologist" },
-  { value: "pathologist", nameKey: "pathologist" },
-  { value: "rehabilitologist", nameKey: "rehabilitologist" },
-  { value: "manual_therapist", nameKey: "manual_therapist" },
-  { value: "chiropractor", nameKey: "chiropractor" },
-  { value: "reflexologist", nameKey: "reflexologist" },
-  { value: "massage_therapist", nameKey: "massage_therapist" },
-  { value: "dietitian", nameKey: "dietitian" },
-  { value: "sexologist", nameKey: "sexologist" },
-  { value: "phlebologist", nameKey: "phlebologist" },
-  { value: "mammologist", nameKey: "mammologist" },
-  { value: "proctologist", nameKey: "proctologist" },
-  { value: "andrologist", nameKey: "andrologist" },
-  { value: "reproductive_specialist", nameKey: "reproductive_specialist" },
-  { value: "transfusiologist", nameKey: "transfusiologist" },
-  { value: "balneologist", nameKey: "balneologist" },
-  { value: "infectious_disease_specialist_pediatric", nameKey: "infectious_disease_specialist_pediatric" },
-  { value: "pediatric_gastroenterologist", nameKey: "pediatric_gastroenterologist" },
-  { value: "pediatric_cardiologist", nameKey: "pediatric_cardiologist" },
-  { value: "pediatric_neurologist", nameKey: "pediatric_neurologist" },
-  { value: "pediatric_surgeon", nameKey: "pediatric_surgeon" },
-  { value: "neonatologist", nameKey: "neonatologist" },
-  { value: "speech_therapist", nameKey: "speech_therapist" },
-  { value: "ergotherapist", nameKey: "ergotherapist" },
-  { value: "osteopath", nameKey: "osteopath" },
-  { value: "homeopath", nameKey: "homeopath" },
-  { value: "acupuncturist", nameKey: "acupuncturist" },
-];
+// ✅ ЗМІНА 2: хардкод specializationsList ВИДАЛЕНО
 
 const COUNTRY_FLAGS_MAP = {
   "EN": "🇬🇧", "UK": "🇺🇦", "DE": "🇩🇪", "PH": "🇵🇭", "HR": "🇭🇷", "CF": "🇨🇫", "TD": "🇹🇩", "CZ": "🇨🇿", "CL": "🇨🇱", "ME": "🇲🇪", "LK": "🇱🇰", "JM": "🇯🇲", "UA": "🇺🇦", "GB": "🇬🇧", "US": "🇺🇸", "CA": "🇨🇦", "FR": "🇫🇷", "PL": "🇵🇱", "IT": "🇮🇹", "ES": "🇪🇸", "JP": "🇯🇵", "CN": "🇨🇳", "IN": "🇮🇳", "AU": "🇦🇺", "BR": "🇧🇷", "TR": "🇹🇷", "SE": "🇸🇪", "CH": "🇨🇭", "NL": "🇳🇱", "NO": "🇳🇴", "DK": "🇩🇰", "FI": "🇫🇮", "ZA": "🇿🇦", "MX": "🇲🇽", "KR": "🇰🇷", "AR": "🇦🇷", "IE": "🇮🇪", "NZ": "🇳🇿", "SG": "🇸🇬", "IL": "🇮🇱", "MY": "🇲🇾", "TH": "🇹🇭", "VN": "🇻🇳", "ID": "🇮🇩", "EG": "🇪🇬", "NG": "🇳🇬", "SA": "🇸🇦", "AE": "🇦🇪", "KW": "🇰🇼", "QA": "🇶🇦", "AT": "🇦🇹", "AZ": "🇦🇿", "AL": "🇦🇱", "DZ": "🇩🇿", "AO": "🇦🇴", "AD": "🇦🇩", "AG": "🇦🇬", "AF": "🇦🇫", "BS": "🇧🇸", "BD": "🇧🇩", "BB": "🇧🇧", "BH": "🇧🇭", "BZ": "🇧🇿", "BE": "🇧🇪", "BJ": "🇧🇯", "BY": "🇧🇾", "BG": "🇧🇬", "BO": "🇧🇴", "BA": "🇧🇦", "BW": "🇧🇼", "BN": "🇧🇳", "BF": "🇧🇫", "BI": "🇧🇮", "BT": "🇧🇹", "VU": "🇻🇺", "VE": "🇻🇪", "AM": "🇦🇲", "GA": "🇬🇦", "HT": "🇭🇹", "GM": "🇬🇲", "GH": "🇬🇭", "GY": "🇬🇾", "GT": "🇬🇹", "GN": "🇬🇳", "GW": "🇬🇼", "HN": "🇭🇳", "GD": "🇬🇩", "GR": "🇬🇷", "GE": "🇬🇪", "DJ": "🇩🇯", "DM": "🇩🇲", "DO": "🇩🇴", "CD": "🇨🇩", "EC": "🇪🇨", "GQ": "🇬🇶", "ER": "🇪🇷", "SZ": "🇸🇿", "EE": "🇪🇪", "ET": "🇪🇹", "YE": "🇾🇪", "ZM": "🇿🇲", "ZW": "🇿🇼", "IR": "🇮🇷", "IS": "🇮🇸", "IQ": "🇮🇶", "JO": "🇯🇴", "CV": "🇨🇻", "KZ": "🇰🇿", "KH": "🇰🇭", "CM": "🇨🇲", "KE": "🇰🇪", "KG": "🇰🇬", "CY": "🇨🇾", "KI": "🇰🇮", "CO": "🇨🇴", "KM": "🇰🇲", "CR": "🇨🇷", "CI": "🇨🇮", "CU": "🇨🇺", "LA": "🇱🇦", "LV": "🇱🇻", "LS": "🇱🇸", "LT": "🇱🇹", "LR": "🇱🇷", "LB": "🇱🇧", "LY": "🇱🇾", "LI": "🇱🇮", "LU": "🇱🇺", "MM": "🇲🇲", "MU": "🇲🇺", "MR": "🇲🇷", "MG": "🇲🇬", "MW": "🇲🇼", "ML": "🇲🇱", "MV": "🇲🇻", "MT": "🇲🇹", "MA": "🇲🇦", "MH": "🇲🇭", "MZ": "🇲🇿", "MD": "🇲🇩", "MC": "🇲🇨", "MN": "🇲🇳", "NA": "🇳🇦", "NR": "🇳🇷", "NP": "🇳🇵", "NE": "🇳🇪", "NI": "🇳🇮", "OM": "🇴🇲", "PK": "🇵🇰", "PW": "🇵🇼", "PA": "🇵🇦", "PG": "🇵🇬", "PY": "🇵🇾", "PE": "🇵🇪", "SS": "🇸🇸", "KP": "🇰🇵", "MK": "🇲🇰", "PT": "🇵🇹", "CG": "🇨🇬", "RU": "🇷🇺", "RW": "🇷🇼", "RO": "🇷🇴", "SV": "🇸🇻", "WS": "🇼🇸", "SM": "🇸🇲", "ST": "🇸🇹", "SC": "🇸🇨", "SN": "🇸🇳", "VC": "🇻🇨", "KN": "🇰🇳", "LC": "🇱🇨", "RS": "🇷🇸", "SY": "🇸🇾", "SK": "🇸🇰", "SI": "🇸🇮", "SB": "🇸🇧", "SO": "🇸🇴", "SD": "🇸🇩", "SR": "🇸🇷", "TL": "🇹🇱", "SL": "🇸🇱", "TJ": "🇹🇯", "TZ": "🇹🇿", "TG": "🇹🇬", "TO": "🇹🇴", "TT": "🇹🇹", "TV": "🇹🇻", "TN": "🇹🇳", "TM": "🇹🇲", "UG": "🇺🇬", "HU": "🇭🇺", "UZ": "🇺🇿", "UY": "🇺🇾", "FM": "🇫🇲", "FJ": "🇫🇯",
 };
 
-
-// --- HELPER FUNCTIONS ---
 const getParsedArray = (value) => {
   if (!value) return [];
   if (Array.isArray(value)) return value;
   try {
     const parsed = JSON.parse(value);
     return Array.isArray(parsed) ? parsed : [];
-  } catch (e) {
-    return [];
-  }
+  } catch (e) { return []; }
 };
 
 const calculateStarsFromPoints = (points) => {
@@ -112,12 +46,9 @@ const calculateStarsFromPoints = (points) => {
   return Math.min(5, Math.floor(points / 200));
 };
 
-// --- CHILD COMPONENTS (REUSED FROM CHOOSE_SPECIAL) ---
-
 const InfoBox = ({ icon, label, value, children }) => {
   const { t } = useTranslation();
   const isEmpty = !value && (!children || (Array.isArray(children) && children.length === 0));
-  
   return (
     <View style={styles.infoRow}>
       <Ionicons name={icon} size={moderateScale(18)} color="#546E7A" style={styles.infoIcon} />
@@ -136,15 +67,18 @@ const LanguageFlags = ({ languages }) => {
   return (
     <View style={styles.flagsContainer}>
       {languages.map((langCode, index) => (
-        <Text key={index} style={styles.flagText}>{COUNTRY_FLAGS_MAP[String(langCode).toUpperCase()] || "❓"}</Text>
+        <Text key={index} style={styles.flagText}>
+          {COUNTRY_FLAGS_MAP[String(langCode).toUpperCase()] || "❓"}
+        </Text>
       ))}
     </View>
   );
 };
 
-const DoctorCard = ({ doctor }) => {
+// ✅ ЗМІНА 3: DoctorCard приймає specializationList як пропс
+const DoctorCard = ({ doctor, specializationList }) => {
   const navigation = useNavigation();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
 
   const doctorPoints = doctor.doctor_points;
   const starRating = calculateStarsFromPoints(doctorPoints);
@@ -156,12 +90,17 @@ const DoctorCard = ({ doctor }) => {
     return `${years} ${titles[(years % 100 > 4 && years % 100 < 20) ? 2 : cases[Math.min(years % 10, 5)]]}`;
   }, [t]);
 
-  const getTranslatedSpecializations = (keys) => {
+const getTranslatedSpecializations = useCallback((keys) => {
     return getParsedArray(keys)
-      .map(key => specializationsList.find(s => s.value === key)?.nameKey || key)
-      .map(nameKey => t(nameKey))
+      .map(key => {
+        const cleanKey = key.replace('categories.', '');
+        // Додано пошук по name_uk, оскільки це формат з БД
+        const spec = specializationList.find(s => s.value === cleanKey || s.name_uk === cleanKey);
+        if (!spec) return cleanKey;
+        return getSpecName(spec, i18n.language, t);
+      })
       .join(", ");
-  };
+  }, [specializationList, t]);
 
   return (
     <View style={styles.card}>
@@ -206,10 +145,10 @@ const DoctorCard = ({ doctor }) => {
   );
 };
 
-// --- MAIN SCREEN COMPONENT ---
+// --- MAIN ---
 const Search = () => {
   const navigation = useNavigation();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
 
   const [searchText, setSearchText] = useState("");
   const [activeCategory, setActiveCategory] = useState(null);
@@ -219,6 +158,16 @@ const Search = () => {
   const [hasSearched, setHasSearched] = useState(false);
   const searchInputRef = useRef(null);
 
+  // ✅ ЗМІНА 5: стейт для актуального списку спеціальностей з Supabase
+  const [specializationList, setSpecializationList] = useState([...specializationsProxy]);
+
+  // ✅ ЗМІНА 6: завантажуємо спеціальності при монтуванні
+  useEffect(() => {
+    loadSpecializations().then(loaded => {
+      setSpecializationList([...loaded]);
+    });
+  }, []);
+
   const fetchDoctors = useCallback(async (query, category) => {
     setLoading(true);
     setSearchError(null);
@@ -226,15 +175,9 @@ const Search = () => {
 
     try {
       let rpcParams = {};
+      if (query && query.length > 0) rpcParams.p_search_query = query;
+      if (category) rpcParams.p_specialization_filter = category;
 
-      if (query && query.length > 0) {
-        rpcParams.p_search_query = query;
-      }
-      if (category) {
-        rpcParams.p_specialization_filter = category;
-      }
-
-      // If no query and no category, clear results and exit
       if (!query && !category) {
         setDoctors([]);
         setLoading(false);
@@ -244,23 +187,20 @@ const Search = () => {
 
       const { data: rpcResult, error: rpcError } = await supabase.rpc(
         'search_doctors_by_name_or_specialization',
-        rpcParams // Pass parameters to RPC function
+        rpcParams
       );
       
       if (rpcError) throw rpcError;
       
-      // Data now directly contains all necessary fields from the RPC function
       const processedDoctors = rpcResult.map(doctor => ({
         ...doctor,
         consultations_count: doctor.consultations_count || 0,
         doctor_points: doctor.doctor_points || 0,
-        // Ensure JSONB fields are correctly handled if they come as strings
         specialization: getParsedArray(doctor.specialization),
         communication_languages: getParsedArray(doctor.communication_languages),
       }));
 
       setDoctors(processedDoctors);
-
     } catch (e) {
       setSearchError(t("unexpected_error"));
       console.error("Search error:", e);
@@ -278,7 +218,6 @@ const Search = () => {
         setHasSearched(false);
       }
     }, 500);
-
     return () => clearTimeout(handler);
   }, [searchText, activeCategory, fetchDoctors]);
 
@@ -308,30 +247,37 @@ const Search = () => {
     if (searchError) {
       return (
         <View style={styles.centeredContainer}>
-            <Ionicons name="cloud-offline-outline" size={moderateScale(50)} color="#B0BEC5" />
-            <Text style={styles.statusText}>{searchError}</Text>
+          <Ionicons name="cloud-offline-outline" size={moderateScale(50)} color="#B0BEC5" />
+          <Text style={styles.statusText}>{searchError}</Text>
         </View>
       );
     }
     if (!hasSearched && !searchText && !activeCategory) {
       return (
         <View style={styles.centeredContainer}>
-            <Ionicons name="search-circle-outline" size={moderateScale(80)} color="#E0E0E0" />
-            <Text style={styles.statusText}>{t("initial_search_prompt")}</Text>
+          <Ionicons name="search-circle-outline" size={moderateScale(80)} color="#E0E0E0" />
+          <Text style={styles.statusText}>{t("initial_search_prompt")}</Text>
         </View>
       );
     }
     if (hasSearched && doctors.length === 0) {
       return (
         <View style={styles.centeredContainer}>
-            <Ionicons name="sad-outline" size={moderateScale(80)} color="#E0E0E0" />
-            <Text style={styles.statusText}>{t("no_doctors_found")}</Text>
+          <Ionicons name="sad-outline" size={moderateScale(80)} color="#E0E0E0" />
+          <Text style={styles.statusText}>{t("no_doctors_found")}</Text>
         </View>
       );
     }
     return (
       <ScrollView contentContainerStyle={styles.doctorsListContainer}>
-        {doctors.map((doctor) => <DoctorCard key={doctor.user_id} doctor={doctor} />)}
+        {/* ✅ ЗМІНА 7: передаємо specializationList як пропс */}
+        {doctors.map((doctor) => (
+          <DoctorCard
+            key={doctor.user_id}
+            doctor={doctor}
+            specializationList={specializationList}
+          />
+        ))}
       </ScrollView>
     );
   };
@@ -362,28 +308,33 @@ const Search = () => {
         </View>
       </View>
 
-      <View>
+   <View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryScrollContainer}>
-          {specializationsList.map((category) => (
-            <TouchableOpacity
-              key={category.value}
-              style={[styles.categoryButton, activeCategory === category.value && styles.categoryButtonActive]}
-              onPress={() => handleCategoryPress(category.value)}
-            >
-              <Text style={[styles.categoryButtonText, activeCategory === category.value && styles.categoryButtonTextActive]}>
-                {t(category.nameKey)}
-              </Text>
-            </TouchableOpacity>
-          ))}
+          {specializationList.map((category) => {
+            // Беремо name_uk (як у базі) або value (якщо це старий формат)
+            const catValue = category.name_uk || category.value;
+            
+            return (
+              <TouchableOpacity
+                key={catValue || Math.random().toString()}
+                style={[styles.categoryButton, activeCategory === catValue && styles.categoryButtonActive]}
+                onPress={() => handleCategoryPress(catValue)}
+              >
+                <Text style={[styles.categoryButtonText, activeCategory === catValue && styles.categoryButtonTextActive]}>
+                  {/* name_uk з БД → i18n ключ */}
+                  {getSpecName(category, i18n.language, t)}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
         </ScrollView>
       </View>
-      
+
       {renderContent()}
     </SafeAreaView>
   );
 };
 
-// --- STYLES ---
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
@@ -399,9 +350,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#ECEFF1',
   },
-  backButton: {
-    padding: moderateScale(10),
-  },
+  backButton: { padding: moderateScale(10) },
   searchBar: {
     flex: 1,
     flexDirection: "row",
@@ -412,18 +361,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: scale(10),
     marginLeft: scale(10),
   },
-  searchIcon: {
-    marginRight: scale(8),
-  },
+  searchIcon: { marginRight: scale(8) },
   searchInput: {
     flex: 1,
     fontSize: moderateScale(16),
     fontFamily: 'Mont-Regular',
     color: "#263238",
   },
-  clearButton: {
-    padding: moderateScale(5),
-  },
+  clearButton: { padding: moderateScale(5) },
   categoryScrollContainer: {
     paddingVertical: verticalScale(15),
     paddingHorizontal: scale(15),
@@ -437,17 +382,13 @@ const styles = StyleSheet.create({
     marginRight: scale(10),
     justifyContent: "center",
   },
-  categoryButtonActive: {
-    backgroundColor: "#0EB3EB",
-  },
+  categoryButtonActive: { backgroundColor: "#0EB3EB" },
   categoryButtonText: {
     color: "#0EB3EB",
     fontSize: moderateScale(14),
     fontFamily: "Mont-SemiBold",
   },
-  categoryButtonTextActive: {
-    color: "#FFF",
-  },
+  categoryButtonTextActive: { color: "#FFF" },
   centeredContainer: {
     flex: 1,
     justifyContent: "center",
@@ -461,10 +402,7 @@ const styles = StyleSheet.create({
     textAlign: "center",
     fontFamily: "Mont-Regular",
   },
-  doctorsListContainer: {
-    padding: moderateScale(15),
-  },
-  // Styles for card, copied from ChooseSpecial for consistency
+  doctorsListContainer: { padding: moderateScale(15) },
   card: {
     backgroundColor: "#FFF",
     borderRadius: moderateScale(16),
@@ -495,19 +433,14 @@ const styles = StyleSheet.create({
     alignItems: "center",
     backgroundColor: '#F4F6F8',
   },
-  doctorSummary: {
-    flex: 1,
-  },
+  doctorSummary: { flex: 1 },
   doctorName: {
     fontSize: moderateScale(18),
     fontFamily: "Mont-Bold",
     color: "#263238",
     marginBottom: verticalScale(4),
   },
-  ratingContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
+  ratingContainer: { flexDirection: 'row', alignItems: 'center' },
   ratingPointsText: {
     fontSize: moderateScale(14),
     color: '#78909C',
@@ -523,10 +456,7 @@ const styles = StyleSheet.create({
     alignItems: "flex-start",
     marginVertical: verticalScale(5),
   },
-  infoIcon: {
-    marginRight: scale(10),
-    marginTop: verticalScale(2),
-  },
+  infoIcon: { marginRight: scale(10), marginTop: verticalScale(2) },
   infoLabel: {
     fontSize: moderateScale(14),
     fontFamily: "Mont-Medium",
@@ -544,18 +474,9 @@ const styles = StyleSheet.create({
     fontFamily: "Mont-Regular",
     color: "#37474F",
   },
-  notSpecifiedText: {
-    fontStyle: "italic",
-    color: "#90A4AE",
-  },
-  flagsContainer: {
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  flagText: {
-    fontSize: moderateScale(20),
-    marginRight: scale(5),
-  },
+  notSpecifiedText: { fontStyle: "italic", color: "#90A4AE" },
+  flagsContainer: { flexDirection: "row", alignItems: "center" },
+  flagText: { fontSize: moderateScale(20), marginRight: scale(5) },
   cardFooter: {
     flexDirection: "row",
     justifyContent: "space-between",

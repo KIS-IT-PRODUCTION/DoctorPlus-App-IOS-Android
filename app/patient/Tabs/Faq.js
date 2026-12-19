@@ -14,11 +14,11 @@ import {
   ActivityIndicator,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import Icon from "../assets/icon.svg";
+import Icon from "../../../assets/icon.svg";
 import { useNavigation, useFocusEffect } from "@react-navigation/native";
 import { useTranslation } from "react-i18next";
-import TabBar from "../components/TopBar.js";
-import { supabase } from "../providers/supabaseClient"; // Імпортуємо клієнт Supabase
+import TabBar from "../../../components/TopBar.js";
+import { supabase } from "../../../providers/supabaseClient"; // Імпортуємо клієнт Supabase
 
 if (
   Platform.OS === "android" &&
@@ -69,7 +69,7 @@ export default function Faq() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  // Функція для завантаження даних з Supabase
+// Функція для завантаження даних з Supabase
   const fetchFaqs = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -77,8 +77,10 @@ export default function Faq() {
     try {
       const { data, error: fetchError } = await supabase
         .from('faqs')
-        .select('id, question_uk, answer_uk, question_en, answer_en')
-        .order('id', { ascending: true });
+        // Додаємо display_order до вибірки
+        .select('id, question_uk, answer_uk, question_en, answer_en, display_order')
+        // Змінюємо сортування з id на display_order
+        .order('display_order', { ascending: true, nullsFirst: false });
 
       if (fetchError) throw fetchError;
 

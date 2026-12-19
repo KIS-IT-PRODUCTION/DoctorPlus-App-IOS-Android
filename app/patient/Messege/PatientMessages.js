@@ -1,8 +1,7 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
   View,
   Text,
-  StyleSheet,
   ScrollView,
   ActivityIndicator,
   RefreshControl,
@@ -13,16 +12,18 @@ import {
   Linking,
   Dimensions,
   StatusBar,
+  AppState,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
-import { supabase } from '../providers/supabaseClient';
+import { supabase } from '../../../providers/supabaseClient';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import * as Notifications from 'expo-notifications';
-import Icon from '../assets/icon.svg';
-import FeedbackModal from "../components/FeedbackModal.js";
+import Icon from '../../../assets/icon.svg';
+import FeedbackModal from "../../../components/FeedbackModal.js";
 import { parseISO, format } from 'date-fns';
 import { uk, enUS } from 'date-fns/locale';
+import { styles } from './PatientMessege.style';
 
 const { width, height } = Dimensions.get("window");
 const scale = (size) => (width / 375) * size;
@@ -38,9 +39,8 @@ Notifications.setNotificationHandler({
 });
 
 const INIT_PAYMENT_URL = 'https://yslchkbmupuyxgidnzrb.supabase.co/functions/v1/init-liqpay-payment';
-const CAPTURE_PAYMENT_URL = 'https://yslchkbmupuyxgidnzrb.supabase.co/functions/v1/capture-liqpay-payment';
 
-export default function PatientMessages() {
+const PatientMessages = () => {
   const { t, i18n } = useTranslation();
   const navigation = useNavigation();
   const [messages, setMessages] = useState([]);
@@ -51,6 +51,9 @@ export default function PatientMessages() {
   const [isFeedbackModalVisible, setIsFeedbackModalVisible] = useState(false);
   const [currentBookingIdForFeedback, setCurrentBookingIdForFeedback] = useState(null);
   
+  const isFetchingRef = useRef(false); // <--- Запобігає паралельним та дублюючимся запитам
+  const appState = useRef(AppState.currentState);
+
   const locale = i18n.language === 'uk' ? uk : enUS;
 
   const handleBackPress = () => navigation.goBack();
@@ -59,7 +62,7 @@ export default function PatientMessages() {
     try {
       await Notifications.setBadgeCountAsync(count);
     } catch (error) {
-      console.error("Failed to set badge count:", error);
+      console.error(error);
     }
   }, []);
 
@@ -76,14 +79,19 @@ export default function PatientMessages() {
     getUserId();
   }, []);
 
-  const fetchMessagesFromSupabase = useCallback(async () => {
+  const fetchMessagesFromSupabase = useCallback(async (isSilent = false) => {
     if (!currentPatientId) {
       setLoading(false);
       setRefreshing(false);
       return;
     }
     
-    setLoading(true);
+    // Блокуємо повторні виклики, якщо один вже виконується
+    if (isFetchingRef.current) return;
+    isFetchingRef.current = true;
+    
+    if (!isSilent) setLoading(true);
+    
     try {
       const { data: notificationData, error: notificationError } = await supabase
         .from('patient_notifications')
@@ -92,7 +100,7 @@ export default function PatientMessages() {
           booking:patient_bookings (
               id, status, is_paid, meet_link, has_feedback_patient, 
               consultation_occurred_patient, booking_date, booking_time_slot,
-              payment_status, status_meet 
+              payment_status, status_meet, doctor_id
           )
         `)
         .eq('patient_id', currentPatientId)
@@ -102,7 +110,22 @@ export default function PatientMessages() {
 
       const unreadMessageIds = notificationData.filter(msg => !msg.is_read).map(msg => msg.id);
       if (unreadMessageIds.length > 0) {
+        // Уникаємо виклику лісенера realtime при оновленні is_read
         await supabase.from('patient_notifications').update({ is_read: true }).in('id', unreadMessageIds);
+      }
+
+      const doctorIds = [...new Set(notificationData.map(msg => msg.booking?.doctor_id).filter(Boolean))];
+      let doctorsMap = {};
+      
+      if (doctorIds.length > 0) {
+        const { data: doctorsData } = await supabase
+          .from('profiles')
+          .select('id, full_name')
+          .in('id', doctorIds);
+          
+        if (doctorsData) {
+          doctorsData.forEach(d => { doctorsMap[d.id] = d.full_name; });
+        }
       }
 
       const finalProcessedMessages = new Map();
@@ -112,6 +135,8 @@ export default function PatientMessages() {
         const bId = msg.booking_id;
 
         if (bId) {
+          const isDeleted = !bookingInfo;
+
           const isConsultationCompleted = 
             bookingInfo?.status_meet === true || 
             bookingInfo?.consultation_occurred_patient === true || 
@@ -128,13 +153,17 @@ export default function PatientMessages() {
               time: format(parseISO(msg.created_at), 'p', { locale }),
               type: msg.notification_type,
               booking_id: bId,
+              is_deleted: isDeleted,
               is_paid: bookingInfo?.is_paid ?? false,
               amount: msg.data?.amount ?? 1,
               meet_link: bookingInfo?.meet_link,
-              booking_status: bookingInfo?.status,
+              booking_status: isDeleted ? 'cancelled' : bookingInfo?.status,
               payment_status: bookingInfo?.payment_status,
               has_feedback_patient: bookingInfo?.has_feedback_patient ?? false,
               consultation_occurred_patient: isConsultationCompleted,
+              doctor_name: bookingInfo?.doctor_id ? doctorsMap[bookingInfo.doctor_id] : null,
+              booking_date: bookingInfo?.booking_date,
+              booking_time_slot: bookingInfo?.booking_time_slot,
             });
           }
         } else {
@@ -156,28 +185,41 @@ export default function PatientMessages() {
       setMessages(finalMessages);
       await updateAppBadge(0);
     } catch (error) {
-      console.error("Fetch error:", error);
       Alert.alert(t('error'), `${t('failed_to_load_messages')}: ${error.message}`);
     } finally {
-      setLoading(false);
+      setLoading(false); // ЗАВЖДИ знімаємо лоадер!
       setRefreshing(false);
+      isFetchingRef.current = false; // Дозволяємо нові запити
     }
-  }, [currentPatientId, t, i18n.language, updateAppBadge, locale]);
+  }, [currentPatientId, t, locale, updateAppBadge]);
 
   useFocusEffect(useCallback(() => {
-    if (currentPatientId) fetchMessagesFromSupabase();
+    if (currentPatientId) fetchMessagesFromSupabase(true);
   }, [currentPatientId, fetchMessagesFromSupabase]));
+
+useEffect(() => {
+  const subscription = AppState.addEventListener('change', nextAppState => {
+    if (appState.current.match(/inactive|background/) && nextAppState === 'active') {
+      // Скидаємо завислий реф — ключовий фікс!
+      isFetchingRef.current = false;
+
+      if (currentPatientId) {
+        fetchMessagesFromSupabase(true);
+      }
+    }
+    appState.current = nextAppState;
+  });
+
+  return () => subscription.remove();
+}, [currentPatientId, fetchMessagesFromSupabase]);
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
-    fetchMessagesFromSupabase();
+    fetchMessagesFromSupabase(false);
   }, [fetchMessagesFromSupabase]);
 
   const handleHoldPayment = useCallback(async (bookingId) => {
-    if (!bookingId) {
-      Alert.alert(t('error'), 'Missing booking ID');
-      return;
-    }
+    if (!bookingId) return;
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) throw new Error(t('auth_error'));
@@ -205,6 +247,47 @@ export default function PatientMessages() {
     }
   }, [t]);
 
+  const handleCancelBooking = useCallback((bookingId) => {
+    Alert.alert(
+      t('cancel_booking_title') || "Відмовитись від оплати?",
+      t('cancel_booking_desc') || "Ви впевнені? Бронь буде скасовано, слот звільниться, а лікар отримає сповіщення.",
+      [
+        { text: t('no') || "Ні", style: "cancel" },
+        { 
+          text: t('yes') || "Так, скасувати", 
+          style: "destructive",
+          onPress: async () => {
+            try {
+              setLoading(true);
+              const { data: { session } } = await supabase.auth.getSession();
+              
+              const response = await fetch('https://yslchkbmupuyxgidnzrb.supabase.co/functions/v1/notify-doctor-cancelled', {
+                method: 'POST',
+                headers: { 
+                  'Content-Type': 'application/json',
+                  'Authorization': `Bearer ${session?.access_token}` 
+                },
+                body: JSON.stringify({ bookingId })
+              });
+
+              if (!response.ok) {
+                const errorData = await response.json();
+                throw new Error(errorData.error || "Не вдалося скасувати бронь на сервері.");
+              }
+
+              Alert.alert(t('success') || "Успіх", t('booking_cancelled') || "Консультацію скасовано, слот звільнено.");
+              fetchMessagesFromSupabase(true);
+            } catch (error) {
+              Alert.alert(t('error') || "Помилка", error.message);
+            } finally {
+              setLoading(false);
+            }
+          }
+        }
+      ]
+    );
+  }, [t, fetchMessagesFromSupabase]);
+  
   const handleJoinMeet = useCallback(async (meetLink) => {
     if (!meetLink) return Alert.alert(t('error'), t('meet_link_missing'));
     try {
@@ -214,34 +297,9 @@ export default function PatientMessages() {
       Alert.alert(t('error'), `${t('error_opening_meet_link')}: ${error.message}`);
     }
   }, [t]);
-  
-  const handleConfirmConsultation = useCallback(async (bookingId) => {
-    if (!bookingId) return;
-    setMessages(prev => prev.map(msg => msg.booking_id === bookingId ? { ...msg, payment_status: 'processing' } : msg));
-
-    try {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session?.access_token) throw new Error(t('auth_error'));
-      
-      const response = await fetch(CAPTURE_PAYMENT_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session.access_token}` },
-        body: JSON.stringify({ bookingId }),
-      });
-      
-      const responseData = await response.json();
-      if (!response.ok) throw new Error(responseData.error || t('unknown_error'));
-      
-      Alert.alert(t('success'), responseData.message || t('consultation_confirmed_success'));
-      setTimeout(() => fetchMessagesFromSupabase(), 3000);
-    } catch (error) {
-      Alert.alert(t('error'), `${t('consultation_confirmed_error')}: ${error.message}`);
-      fetchMessagesFromSupabase();
-    }
-  }, [t, fetchMessagesFromSupabase]);
 
   const handleDeepLink = useCallback(({ url }) => {
-    setTimeout(() => fetchMessagesFromSupabase(), 3000);
+    setTimeout(() => fetchMessagesFromSupabase(true), 3000);
   }, [fetchMessagesFromSupabase]);
 
   const handleSubmitFeedback = useCallback(async (bookingId, consultationOccurred, consultationOnTime, starRating, feedbackText) => {
@@ -258,9 +316,9 @@ export default function PatientMessages() {
 
       if (error) throw error;
       
-      Alert.alert(t('success'), t('feedback_modal.feedback_submitted_successfully'));
+      Alert.alert(t('success'), t('feedback_modal.feedback_submitted_successfully') || 'Відгук успішно збережено!');
       setIsFeedbackModalVisible(false);
-      fetchMessagesFromSupabase();
+      fetchMessagesFromSupabase(true);
     } catch (error) {
       Alert.alert(t('error'), `${t('failed_to_submit_feedback')}: ${error.message}`);
     }
@@ -268,13 +326,31 @@ export default function PatientMessages() {
 
   useEffect(() => {
     if (!currentPatientId) return;
-    const sub = Notifications.addNotificationReceivedListener(fetchMessagesFromSupabase);
-    const resSub = Notifications.addNotificationResponseReceivedListener(fetchMessagesFromSupabase);
+
+    const sub = Notifications.addNotificationReceivedListener(() => fetchMessagesFromSupabase(true));
+    const resSub = Notifications.addNotificationResponseReceivedListener(() => fetchMessagesFromSupabase(true));
     const linkSub = Linking.addEventListener('url', handleDeepLink);
+
+    const notificationsSubscription = supabase
+      .channel('realtime_patient_notifs')
+      .on(
+        'postgres_changes', { event: '*', schema: 'public', table: 'patient_notifications', filter: `patient_id=eq.${currentPatientId}` },
+        () => fetchMessagesFromSupabase(true)
+      ).subscribe();
+
+    const bookingsSubscription = supabase
+      .channel('realtime_patient_books')
+      .on(
+        'postgres_changes', { event: '*', schema: 'public', table: 'patient_bookings', filter: `patient_id=eq.${currentPatientId}` },
+        () => fetchMessagesFromSupabase(true)
+      ).subscribe();
+
     return () => {
       sub.remove();
       resSub.remove();
       linkSub.remove();
+      supabase.removeChannel(notificationsSubscription);
+      supabase.removeChannel(bookingsSubscription);
     };
   }, [currentPatientId, fetchMessagesFromSupabase, handleDeepLink]);
 
@@ -298,7 +374,7 @@ export default function PatientMessages() {
           contentContainerStyle={styles.messageList}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#0EB3EB" />}
         >
-          {messages.length === 0 ? (
+       {messages.length === 0 ? (
             <View style={styles.emptyMessagesContainer}>
                 <Text style={styles.emptyMessagesText}>{t("patient_messages_screen.no_messages")}</Text>
                 <Text style={styles.emptyMessagesSubText}>{t("patient_messages_screen.waiting_for_updates")}</Text>
@@ -306,39 +382,55 @@ export default function PatientMessages() {
           ) : (
             messages.map((message) => {
               const isAdminAnnouncement = message.type === 'admin_announcement';
+              const isCancelledByPatient = message.type === 'cancelled_by_patient';
+              
               const isPaid = message.is_paid;
               const isHeld = message.payment_status === 'hold_wait';
-              const isProcessing = message.payment_status === 'processing';
               const isRejected = message.booking_status === 'rejected';
-              
               const isCompleted = message.consultation_occurred_patient; 
 
-              const showPayButton = !isAdminAnnouncement && message.booking_status === 'confirmed' && !isPaid && !isHeld && !isProcessing;
-              const showJoinMeetButton = !isAdminAnnouncement && (isPaid || isHeld) && message.meet_link && !isCompleted;
-              const showConfirmButton = isHeld && !isPaid && !isProcessing;
-              const showFeedbackButton = isPaid && isCompleted && !message.has_feedback_patient;
+              const showPayButton = !isAdminAnnouncement && message.booking_status === 'confirmed' && !isPaid && !isHeld && !isCancelledByPatient;
+              const showJoinMeetButton = !isAdminAnnouncement && (isPaid || isHeld) && message.meet_link && !isCompleted && !isCancelledByPatient;
+              const showFeedbackButton = isPaid && isCompleted && !message.has_feedback_patient && !isCancelledByPatient;
               
               let cardStyle = [styles.messageCard];
-              if (isAdminAnnouncement) {
-                cardStyle.push(styles.messageCardAdmin);
-              } else if (isRejected) {
-                cardStyle.push(styles.messageCardRejected);
-              } else if (isPaid) {
-                cardStyle.push(styles.messageCardPaid);
-              } else if (isHeld || isProcessing) {
-                cardStyle.push(styles.messageCardHeld);
-              } else if (message.booking_status === 'confirmed') {
-                cardStyle.push(styles.messageCardConfirmed);
-              } else {
-                cardStyle.push(styles.messageCardRead);
+              if (isAdminAnnouncement) cardStyle.push(styles.messageCardAdmin);
+              else if (isCancelledByPatient) cardStyle.push(styles.messageCardRejected);
+              else if (isCompleted) cardStyle.push(styles.messageCardCompleted);
+              else if (isRejected) cardStyle.push(styles.messageCardRejected);
+              else if (isPaid) cardStyle.push(styles.messageCardPaid);
+              else if (isHeld) cardStyle.push(styles.messageCardHeld);
+              else if (message.booking_status === 'confirmed') cardStyle.push(styles.messageCardConfirmed);
+              else cardStyle.push(styles.messageCardRead);
+
+              let displayTitle = message.title;
+              let displayBody = message.body;
+
+              if (isCancelledByPatient) {
+                 displayTitle = t('cancelled_by_you_title') || 'Скасовано вами ❌';
+              } else if (isCompleted && !isAdminAnnouncement) {
+                 displayTitle = t('consultation_completed_title') || 'Консультацію завершено ✅';
+                 
+                 let formattedDate = '';
+                 if (message.booking_date) {
+                    const [y, m, d] = message.booking_date.split('-');
+                    formattedDate = `${d}.${m}.${y}`;
+                 }
+                 const formattedTime = message.booking_time_slot ? message.booking_time_slot.slice(0, 5) : '';
+                 const docName = message.doctor_name || 'лікарем';
+                 
+                 displayBody = `Ви успішно завершили консультацію з ${docName} ${formattedDate} о ${formattedTime}.`;
               }
 
               return (
                 <View key={message.id} style={styles.messageGroup}>
-                  <View style={styles.dateAndTimestamp}><Text style={styles.dateText}>{message.date}</Text><Text style={styles.timestampText}>{message.time}</Text></View>
+                  <View style={styles.dateAndTimestamp}>
+                    <Text style={styles.dateText}>{message.date}</Text>
+                    <Text style={styles.timestampText}>{message.time}</Text>
+                  </View>
                   <View style={cardStyle}>
-                    <Text style={styles.cardTitle}>{message.title}</Text>
-                    <Text style={styles.cardText}>{message.body}</Text>
+                    <Text style={styles.cardTitle}>{displayTitle}</Text>
+                    <Text style={styles.cardText}>{displayBody}</Text>
                     
                     {isAdminAnnouncement && (
                       <View style={styles.adminMessageIndicator}>
@@ -349,28 +441,27 @@ export default function PatientMessages() {
                     
                     {!isAdminAnnouncement && (
                       <>
-                        {message.meet_link && !isCompleted && 
-                          <TouchableOpacity onPress={() => handleJoinMeet(message.meet_link)}>
-                            <View style={styles.meetLinkContainer}>
-                              <Ionicons name="videocam-outline" size={moderateScale(18)} color="#34A853" />
-                              <Text style={styles.meetLinkText}>{t('meet_link')}: {message.meet_link}</Text>
-                            </View>
-                          </TouchableOpacity>
-                        }
-
-                        {showPayButton && 
-                          <TouchableOpacity style={styles.payButton} onPress={() => handleHoldPayment(message.booking_id)}>
-                            <Text style={styles.payButtonText}>{t('pay_and_hold_funds')}</Text>
-                          </TouchableOpacity>
-                        }
+                        {showPayButton && (
+                          <View>
+                            <TouchableOpacity style={styles.payButton} onPress={() => handleHoldPayment(message.booking_id)}>
+                              <Text style={styles.payButtonText}>{t('pay_and_hold_funds')}</Text>
+                            </TouchableOpacity>
+                            
+                            <TouchableOpacity 
+                              style={styles.cancelPaymentContainer} 
+                              onPress={() => handleCancelBooking(message.booking_id)}
+                            >
+                              <Text style={styles.cancelPaymentText}>{t('cancel_payment') || "відмовитись від оплати"}</Text>
+                            </TouchableOpacity>
+                          </View>
+                        )}
                         
-                        {(isHeld || isProcessing) && !isPaid && (
+                        {isHeld && !isPaid && !isCompleted && !isCancelledByPatient && (
                           <View style={styles.heldInfoContainer}>
                             <Ionicons name="lock-closed-outline" size={moderateScale(16)} color="#FFA000" />
                             <Text style={styles.heldInfoText}>
-                              {isProcessing ? t('payment_processing') : t('funds_are_held')}
+                              {t('funds_are_held')}
                             </Text>
-                            {isProcessing && <ActivityIndicator size="small" color="#FFA000" style={{marginLeft: 10}} />}
                           </View>
                         )}
 
@@ -378,12 +469,6 @@ export default function PatientMessages() {
                           <TouchableOpacity style={styles.joinMeetButton} onPress={() => handleJoinMeet(message.meet_link)}>
                             <Ionicons name="videocam-outline" size={moderateScale(20)} color="#FFFFFF" style={styles.joinMeetIcon} />
                             <Text style={styles.joinMeetButtonText}>{t('join_meet_call')}</Text>
-                          </TouchableOpacity>
-                        }
-                        
-                        {showConfirmButton && 
-                          <TouchableOpacity style={styles.confirmButton} onPress={() => handleConfirmConsultation(message.booking_id)}>
-                            <Text style={styles.confirmButtonText}>{t('confirm_consultation_and_pay')}</Text>
                           </TouchableOpacity>
                         }
                         
@@ -400,18 +485,18 @@ export default function PatientMessages() {
                           </TouchableOpacity>
                         }
 
-                        {message.has_feedback_patient && 
+                        {message.has_feedback_patient && !isCancelledByPatient && (
                           <View style={styles.feedbackLeftButton}>
                              <Ionicons name="checkmark-circle" size={18} color="#757575" style={{marginRight: 6}} />
                              <Text style={styles.feedbackLeftButtonText}>{t('feedback_left') || "Відгук залишено"}</Text>
                           </View>
-                        }
+                        )}
 
-                        {isPaid && !showFeedbackButton && !message.has_feedback_patient && !isCompleted &&
+                        {isPaid && !showFeedbackButton && !message.has_feedback_patient && !isCompleted && !isCancelledByPatient && (
                           <View style={styles.paidButton}>
                             <Text style={styles.paidButtonText}>{t('paid_successfully')}</Text>
                           </View>
-                        }
+                        )}
                       </>
                     )}
                     <View style={styles.messageActionsRow}>
@@ -435,73 +520,4 @@ export default function PatientMessages() {
   );
 }
 
-const styles = StyleSheet.create({
-  safeArea: { flex: 1, paddingTop: Platform.OS === "android" ? StatusBar.currentHeight + 5 : 10, backgroundColor: '#F5F7FA' },
-  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: moderateScale(15), paddingVertical: verticalScale(5) },
-  backButton: { backgroundColor: "#F0F0F0", borderRadius: moderateScale(25), width: moderateScale(48), height: moderateScale(48), justifyContent: "center", alignItems: "center" },
-  headerTitle: { fontFamily: "Mont-SemiBold", fontSize: moderateScale(20), color: "#333" },
-  headerIconContainer: { width: moderateScale(50), height: moderateScale(50), justifyContent: 'center', alignItems: 'center' },
-  loadingOverlay: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#F5F7FA' },
-  emptyMessagesContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', marginTop: height * 0.2 },
-  emptyMessagesText: { fontFamily: 'Mont-Bold', fontSize: moderateScale(20), color: '#777', marginBottom: verticalScale(12), textAlign: 'center' },
-  emptyMessagesSubText: { fontFamily: 'Mont-Regular', fontSize: moderateScale(16), color: '#999', textAlign: 'center', paddingHorizontal: moderateScale(30), lineHeight: moderateScale(24) },
-  messageList: { paddingVertical: verticalScale(20), paddingHorizontal: moderateScale(15), flexGrow: 1, backgroundColor: '#F5F7FA' },
-  messageGroup: { marginBottom: verticalScale(20) },
-  dateAndTimestamp: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: verticalScale(8), paddingHorizontal: moderateScale(5) },
-  dateText: { fontSize: moderateScale(14), fontWeight: '600', color: '#666', fontFamily: 'Mont-SemiBold' },
-  timestampText: { fontSize: moderateScale(14), color: '#888', fontFamily: 'Mont-Regular' },
-  
-  messageCard: { backgroundColor: '#FFFFFF', borderRadius: moderateScale(15), padding: moderateScale(18), shadowColor: '#000', shadowOffset: { width: 0, height: verticalScale(2) }, shadowOpacity: 0.15, shadowRadius: moderateScale(5), elevation: 5, borderLeftWidth: moderateScale(5) },
-  messageCardRead: { borderLeftColor: '#cccccc' },
-  messageCardConfirmed: { borderLeftColor: '#4CAF50', backgroundColor: '#F1F8E9' },
-  messageCardRejected: { borderLeftColor: '#D32F2F', backgroundColor: '#FFEBEE' },
-  messageCardPaid: { borderLeftColor: '#2E7D32', backgroundColor: '#E8F5E9' },
-  messageCardHeld: { borderLeftColor: '#FFA000', backgroundColor: '#FFF8E1' },
-  messageCardAdmin: { borderLeftColor: '#2196F3', backgroundColor: '#E3F2FD' },
-  
-  cardTitle: { fontSize: moderateScale(18), fontFamily: 'Mont-Bold', color: '#333', marginBottom: verticalScale(8) },
-  cardText: { fontSize: moderateScale(15), fontFamily: 'Mont-Regular', color: '#555', lineHeight: moderateScale(22) },
-  meetLinkContainer: { flexDirection: 'row', alignItems: 'center', marginTop: verticalScale(10), backgroundColor: '#F0FDF4', padding: moderateScale(10), borderRadius: moderateScale(8), borderWidth: 1, borderColor: '#A5D6A7' },
-  meetLinkText: { fontSize: moderateScale(14), fontFamily: 'Mont-Medium', color: '#2E7D32', marginLeft: moderateScale(8), flexShrink: 1, textDecorationLine: 'underline' },
-  
-  payButton: { marginTop: verticalScale(15), backgroundColor: '#0EB3EB', paddingVertical: verticalScale(12), borderRadius: moderateScale(10), alignItems: 'center', justifyContent: 'center', shadowColor: '#0EB3EB', shadowOffset: { width: 0, height: verticalScale(4) }, shadowOpacity: 0.3, shadowRadius: moderateScale(5), elevation: 8 },
-  payButtonText: { color: '#FFFFFF', fontSize: moderateScale(16), fontFamily: 'Mont-SemiBold' },
-  
-  joinMeetButton: { marginTop: verticalScale(15), backgroundColor: '#34A853', paddingVertical: verticalScale(12), borderRadius: moderateScale(10), alignItems: 'center', justifyContent: 'center', shadowColor: '#34A853', shadowOffset: { width: 0, height: verticalScale(4) }, shadowOpacity: 0.3, shadowRadius: moderateScale(5), elevation: 8 },
-  joinMeetIcon: { marginRight: moderateScale(8) },
-  joinMeetButtonText: { color: '#FFFFFF', fontSize: moderateScale(16), fontFamily: 'Mont-SemiBold' },
-  
-  feedbackButton: { marginTop: verticalScale(15), backgroundColor: '#FFB300', paddingVertical: verticalScale(12), borderRadius: moderateScale(10), alignItems: 'center', justifyContent: 'center', shadowColor: '#FFB300', shadowOffset: { width: 0, height: verticalScale(4) }, shadowOpacity: 0.3, shadowRadius: moderateScale(5), elevation: 8, flexDirection: 'row' },
-  feedbackButtonText: { color: '#FFFFFF', fontSize: moderateScale(16), fontFamily: 'Mont-SemiBold' },
-  
-  feedbackLeftButton: { marginTop: verticalScale(15), backgroundColor: '#EEEEEE', paddingVertical: verticalScale(12), borderRadius: moderateScale(10), alignItems: 'center', justifyContent: 'center', flexDirection: 'row', borderWidth: 1, borderColor: '#E0E0E0' },
-  feedbackLeftButtonText: { color: '#757575', fontSize: moderateScale(15), fontFamily: 'Mont-SemiBold' },
-  
-  paidButton: { marginTop: verticalScale(15), backgroundColor: '#A5D6A7', paddingVertical: verticalScale(12), borderRadius: moderateScale(10), alignItems: 'center', justifyContent: 'center' },
-  paidButtonText: { color: '#1B5E20', fontSize: moderateScale(16), fontFamily: 'Mont-SemiBold' },
-  
-  confirmButton: { marginTop: verticalScale(15), backgroundColor: '#2E7D32', paddingVertical: verticalScale(12), borderRadius: moderateScale(10), alignItems: 'center', justifyContent: 'center', shadowColor: '#2E7D32', shadowOffset: { width: 0, height: verticalScale(4) }, shadowOpacity: 0.3, shadowRadius: moderateScale(5), elevation: 8 },
-  confirmButtonText: { color: '#FFFFFF', fontSize: moderateScale(16), fontFamily: 'Mont-SemiBold' },
-  
-  messageActionsRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: verticalScale(15), borderTopWidth: 1, borderTopColor: '#EEEEEE', paddingTop: verticalScale(10) },
-  readStatusText: { fontSize: moderateScale(13), fontFamily: 'Mont-Medium', color: '#757575' },
-  
-  adminMessageIndicator: { flexDirection: 'row', alignItems: 'center', marginTop: verticalScale(10), paddingVertical: verticalScale(5), paddingHorizontal: moderateScale(10), backgroundColor: 'rgba(33, 150, 243, 0.1)', borderRadius: moderateScale(8), alignSelf: 'flex-start' },
-  adminMessageText: { fontFamily: "Mont-SemiBold", fontSize: moderateScale(13), color: '#2196F3', marginLeft: moderateScale(5) },
-  
-  heldInfoContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: verticalScale(15),
-    paddingVertical: verticalScale(10),
-    paddingHorizontal: moderateScale(15),
-    backgroundColor: 'rgba(255, 160, 0, 0.1)',
-    borderRadius: moderateScale(8),
-  },
-  heldInfoText: {
-    fontFamily: 'Mont-SemiBold',
-    fontSize: moderateScale(14),
-    color: '#FFA000',
-    marginLeft: moderateScale(10),
-  },
-});
+export default PatientMessages;

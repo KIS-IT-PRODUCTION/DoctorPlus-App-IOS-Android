@@ -19,77 +19,14 @@ import {
 import { useNavigation, useRoute } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { useTranslation } from "react-i18next";
-import { supabase } from "../providers/supabaseClient";
+import { supabase } from "../../../providers/supabaseClient";
+import { specializations as specializationsProxy, loadSpecializations, getSpecName } from "../../doctor/constant/specializations.js";
 
 const { width, height } = Dimensions.get("window");
 const scale = (size) => (width / 375) * size;
 const verticalScale = (size) => (height / 812) * size;
 const moderateScale = (size, factor = 0.5) => size + (scale(size) - size) * factor;
 
-const specializationsList = [
-  { value: "general_practitioner", nameKey: "general_practitioner" },
-  { value: "pediatrician", nameKey: "pediatrician" },
-  { value: "cardiologist", nameKey: "cardiologist" },
-  { value: "dermatologist", nameKey: "dermatologist" },
-  { value: "neurologist", nameKey: "neurologist" },
-  { value: "surgeon", nameKey: "surgeon" },
-  { value: "psychiatrist", nameKey: "psychiatrist" },
-  { value: "dentist", nameKey: "dentist" },
-  { value: "ophthalmologist", nameKey: "ophthalmologist" },
-  { value: "ent_specialist", nameKey: "categories.ent_specialist" },
-  { value: "gastroenterologist", nameKey: "gastroenterologist" },
-  { value: "endocrinologist", nameKey: "endocrinologist" },
-  { value: "oncologist", nameKey: "oncologist" },
-  { value: "allergist", nameKey: "allergist" },
-  { value: "physiotherapist", nameKey: "physiotherapist" },
-  { value: "traumatologist", nameKey: "traumatologist" },
-  { value: "gynecologist", nameKey: "gynecologist" },
-  { value: "urologist", nameKey: "urologist" },
-  { value: "pulmonologist", nameKey: "pulmonologist" },
-  { value: "nephrologist", nameKey: "nephrologist" },
-  { value: "rheumatologist", nameKey: "rheumatologist" },
-  { value: "infectiousDiseasesSpecialist", nameKey: "infectiousDiseasesSpecialist" },
-  { value: "psychologist", nameKey: "psychologist" },
-  { value: "nutritionist", nameKey: "nutritionist" },
-  { value: "radiologist", nameKey: "radiologist" },
-  { value: "anesthesiologist", nameKey: "anesthesiologist" },
-  { value: "oncologist_radiation", nameKey: "oncologist_radiation" },
-  { value: "endoscopy_specialist", nameKey: "endoscopy_specialist" },
-  { value: "ultrasound_specialist", nameKey: "ultrasound_specialist" },
-  { value: "laboratory_diagnostician", nameKey: "laboratory_diagnostician" },
-  { value: "immunologist", nameKey: "immunologist" },
-  { value: "genetics_specialist", nameKey: "genetics_specialist" },
-  { value: "geriatrician", nameKey: "geriatrician" },
-  { value: "toxicologist", nameKey: "toxicologist" },
-  { value: "forensic_expert", nameKey: "forensic_expert" },
-  { value: "epidemiologist", nameKey: "epidemiologist" },
-  { value: "pathologist", nameKey: "pathologist" },
-  { value: "rehabilitologist", nameKey: "rehabilitologist" },
-  { value: "manual_therapist", nameKey: "manual_therapist" },
-  { value: "chiropractor", nameKey: "chiropractor" },
-  { value: "reflexologist", nameKey: "reflexologist" },
-  { value: "massage_therapist", nameKey: "massage_therapist" },
-  { value: "dietitian", nameKey: "dietitian" },
-  { value: "sexologist", nameKey: "sexologist" },
-  { value: "phlebologist", nameKey: "phlebologist" },
-  { value: "mammologist", nameKey: "mammologist" },
-  { value: "proctologist", nameKey: "proctologist" },
-  { value: "andrologist", nameKey: "andrologist" },
-  { value: "reproductive_specialist", nameKey: "reproductive_specialist" },
-  { value: "transfusiologist", nameKey: "transfusiologist" },
-  { value: "balneologist", nameKey: "balneologist" },
-  { value: "infectious_disease_specialist_pediatric", nameKey: "infectious_disease_specialist_pediatric" },
-  { value: "pediatric_gastroenterologist", nameKey: "pediatric_gastroenterologist" },
-  { value: "pediatric_cardiologist", nameKey: "pediatric_cardiologist" },
-  { value: "pediatric_neurologist", nameKey: "pediatric_neurologist" },
-  { value: "pediatric_surgeon", nameKey: "pediatric_surgeon" },
-  { value: "neonatologist", nameKey: "neonatologist" },
-  { value: "speech_therapist", nameKey: "speech_therapist" },
-  { value: "ergotherapist", nameKey: "ergotherapist" },
-  { value: "osteopath", nameKey: "osteopath" },
-  { value: "homeopath", nameKey: "homeopath" },
-  { value: "acupuncturist", nameKey: "acupuncturist" },
-];
 const COUNTRY_FLAGS_MAP = {
   "EN": "🇬🇧", "UK": "🇺🇦", "DE": "🇩🇪", "PH": "🇵🇭", "HR": "🇭🇷", "CF": "🇨🇫", "TD": "🇹🇩", "CZ": "🇨🇿", "CL": "🇨🇱", "ME": "🇲🇪", "LK": "🇱🇰", "JM": "🇯🇲", "UA": "🇺🇦", "GB": "🇬🇧", "US": "🇺🇸", "CA": "🇨🇦", "FR": "🇫🇷", "PL": "🇵🇱", "IT": "🇮🇹", "ES": "🇪🇸", "JP": "🇯🇵", "CN": "🇨🇳", "IN": "🇮🇳", "AU": "🇦🇺", "BR": "🇧🇷", "TR": "🇹🇷", "SE": "🇸🇪", "CH": "🇨🇭", "NL": "🇳🇱", "NO": "🇳🇴", "DK": "🇩🇰", "FI": "🇫🇮", "ZA": "🇿🇦", "MX": "🇲🇽", "KR": "🇰🇷", "AR": "🇦🇷", "IE": "🇮🇪", "NZ": "🇳🇿", "SG": "🇸🇬", "IL": "🇮🇱", "MY": "🇲🇾", "TH": "🇹🇭", "VN": "🇻🇳", "ID": "🇮🇩", "EG": "🇪🇬", "NG": "🇳🇬", "SA": "🇸🇦", "AE": "🇦🇪", "KW": "🇰🇼", "QA": "🇶🇦", "AT": "🇦🇹", "AZ": "🇦🇿", "AL": "🇦🇱", "DZ": "🇩🇿", "AO": "🇦🇴", "AD": "🇦🇩", "AG": "🇦🇬", "AF": "🇦🇫", "BS": "🇧🇸", "BD": "🇧🇩", "BB": "🇧🇧", "BH": "🇧🇭", "BZ": "🇧🇿", "BE": "🇧🇪", "BJ": "🇧🇯", "BY": "🇧🇾", "BG": "🇧🇬", "BO": "🇧🇴", "BA": "🇧🇦", "BW": "🇧🇼", "BN": "🇧🇳", "BF": "🇧🇫", "BI": "🇧🇮", "BT": "🇧🇹", "VU": "🇻🇺", "VE": "🇻🇪", "AM": "🇦🇲", "GA": "🇬🇦", "HT": "🇭🇹", "GM": "🇬🇲", "GH": "🇬🇭", "GY": "🇬🇾", "GT": "🇬🇹", "GN": "🇬🇳", "GW": "🇬🇼", "HN": "🇭🇳", "GD": "🇬🇩", "GR": "🇬🇷", "GE": "🇬🇪", "DJ": "🇩🇯", "DM": "🇩🇲", "DO": "🇩🇴", "CD": "🇨🇩", "EC": "🇪🇨", "GQ": "🇬🇶", "ER": "🇪🇷", "SZ": "🇸🇿", "EE": "🇪🇪", "ET": "🇪🇹", "YE": "🇾🇪", "ZM": "🇿🇲", "ZW": "🇿🇼", "IR": "🇮🇷", "IS": "🇮🇸", "IQ": "🇮🇶", "JO": "🇯🇴", "CV": "🇨🇻", "KZ": "🇰🇿", "KH": "🇰🇭", "CM": "🇨🇲", "KE": "🇰🇪", "KG": "🇰🇬", "CY": "🇨🇾", "KI": "🇰🇮", "CO": "🇨🇴", "KM": "🇰🇲", "CR": "🇨🇷", "CI": "🇨🇮", "CU": "🇨🇺", "LA": "🇱🇦", "LV": "🇱🇻", "LS": "🇱🇸", "LT": "🇱🇹", "LR": "🇱🇷", "LB": "🇱🇧", "LY": "🇱🇾", "LI": "🇱🇮", "LU": "🇱🇺", "MM": "🇲🇲", "MU": "🇲🇺", "MR": "🇲🇷", "MG": "🇲🇬", "MW": "🇲🇼", "ML": "🇲🇱", "MV": "🇲🇻", "MT": "🇲🇹", "MA": "🇲🇦", "MH": "🇲🇭", "MZ": "🇲🇿", "MD": "🇲🇩", "MC": "🇲🇨", "MN": "🇲🇳", "NA": "🇳🇦", "NR": "🇳🇷", "NP": "🇳🇵", "NE": "🇳🇪", "NI": "🇳🇮", "OM": "🇴🇲", "PK": "🇵🇰", "PW": "🇵🇼", "PA": "🇵🇦", "PG": "🇵🇬", "PY": "🇵🇾", "PE": "🇵🇪", "SS": "🇸🇸", "KP": "🇰🇵", "MK": "🇲🇰", "PT": "🇵🇹", "CG": "🇨🇬", "RU": "🇷🇺", "RW": "🇷🇼", "RO": "🇷🇴", "SV": "🇸🇻", "WS": "🇼🇸", "SM": "🇸🇲", "ST": "🇸🇹", "SC": "🇸🇨", "SN": "🇸🇳", "VC": "🇻🇨", "KN": "🇰🇳", "LC": "🇱🇨", "RS": "🇷🇸", "SY": "🇸🇾", "SK": "🇸🇰", "SI": "🇸🇮", "SB": "🇸🇧", "SO": "🇸🇴", "SD": "🇸🇩", "SR": "🇸🇷", "TL": "🇹🇱", "SL": "🇸🇱", "TJ": "🇹🇯", "TZ": "🇹🇿", "TG": "🇹🇬", "TO": "🇹🇴", "TT": "🇹🇹", "TV": "🇹🇻", "TN": "🇹🇳", "TM": "🇹🇲", "UG": "🇺🇬", "HU": "🇭🇺", "UZ": "🇺🇿", "UY": "🇺🇾", "FM": "🇫🇲", "FJ": "🇫🇯",
 };
@@ -101,7 +38,6 @@ const getParsedArray = (value) => {
     const parsed = JSON.parse(value);
     return Array.isArray(parsed) ? parsed : [];
   } catch (e) {
-    console.warn("Failed to parse array:", value, e);
     return [];
   }
 };
@@ -112,18 +48,14 @@ const calculateStarsFromPoints = (points) => {
 };
 
 const getPoints = (doc) => {
-  if (!doc || !doc.profile_doctor) {
-    return null;
-  }
+  if (!doc || !doc.profile_doctor) return null;
   const profile = Array.isArray(doc.profile_doctor) ? doc.profile_doctor[0] : doc.profile_doctor;
   return (profile && typeof profile.doctor_points === 'number') ? profile.doctor_points : null;
 };
 
-
 const InfoBox = ({ icon, label, value, children }) => {
   const { t } = useTranslation();
   const isEmpty = !value && (!children || (Array.isArray(children) && children.length === 0));
-  
   return (
     <View style={styles.infoRow}>
       <Ionicons name={icon} size={moderateScale(18)} color="#546E7A" style={styles.infoIcon} />
@@ -148,9 +80,9 @@ const LanguageFlags = ({ languages }) => {
   );
 };
 
-const DoctorCard = ({ doctor }) => {
+const DoctorCard = ({ doctor, specializationList }) => {
   const navigation = useNavigation();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
 
   const doctorPoints = getPoints(doctor);
   const starRating = calculateStarsFromPoints(doctorPoints);
@@ -162,12 +94,15 @@ const DoctorCard = ({ doctor }) => {
     return `${years} ${titles[(years % 100 > 4 && years % 100 < 20) ? 2 : cases[Math.min(years % 10, 5)]]}`;
   }, [t]);
 
-  const getTranslatedSpecializations = (keys) => {
+  const getTranslatedSpecializations = useCallback((keys) => {
     return getParsedArray(keys)
-      .map(key => specializationsList.find(s => s.value === key)?.nameKey || key)
-      .map(nameKey => t(nameKey))
+      .map(key => {
+        const spec = specializationList.find(s => s.value === key);
+        if (!spec) return key;
+        return getSpecName(spec, i18n.language, t);
+      })
       .join(", ");
-  };
+  }, [specializationList, t]);
 
   return (
     <View style={styles.card}>
@@ -212,43 +147,46 @@ const DoctorCard = ({ doctor }) => {
   );
 };
 
-const ChooseSpecial = () => {
+export const ChooseSpecial = () => {
   const navigation = useNavigation();
   const route = useRoute();
   const { specialization: initialSpecialization, searchQuery } = route.params || {};
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
 
   const [originalDoctors, setOriginalDoctors] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [currentSortOption, setCurrentSortOption] = useState("popularity");
   const [isSortModalVisible, setSortModalVisible] = useState(false);
-  
+  const [specializationList, setSpecializationList] = useState([...specializationsProxy]);
+
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(300)).current;
+
+  useEffect(() => {
+    loadSpecializations().then(loaded => {
+      setSpecializationList([...loaded]);
+    });
+  }, []);
 
   const sortDoctors = useCallback((doctorsToSort, option) => {
     const sorted = [...doctorsToSort];
     switch (option) {
-      case "rating_desc":
-        return sorted.sort((a, b) => getPoints(b) - getPoints(a));
-      case "rating_asc":
-        return sorted.sort((a, b) => getPoints(a) - getPoints(b));
-      case "experience_desc":
-        return sorted.sort((a, b) => (b.experience_years || 0) - (a.experience_years || 0));
-      case "experience_asc":
-        return sorted.sort((a, b) => (a.experience_years || 0) - (b.experience_years || 0));
-      case "price_asc":
-        return sorted.sort((a, b) => (a.consultation_cost || 0) - (b.consultation_cost || 0));
-      case "price_desc":
-        return sorted.sort((a, b) => (b.consultation_cost || 0) - (a.consultation_cost || 0));
+      case "rating_desc":     return sorted.sort((a, b) => getPoints(b) - getPoints(a));
+      case "rating_asc":      return sorted.sort((a, b) => getPoints(a) - getPoints(b));
+      case "experience_desc": return sorted.sort((a, b) => (b.experience_years || 0) - (a.experience_years || 0));
+      case "experience_asc":  return sorted.sort((a, b) => (a.experience_years || 0) - (b.experience_years || 0));
+      case "price_asc":       return sorted.sort((a, b) => (a.consultation_cost || 0) - (b.consultation_cost || 0));
+      case "price_desc":      return sorted.sort((a, b) => (b.consultation_cost || 0) - (a.consultation_cost || 0));
       case "popularity":
-      default:
-        return sorted.sort((a, b) => (a.display_order || 9999) - (b.display_order || 9999));
+      default:                return sorted.sort((a, b) => (a.display_order || 9999) - (b.display_order || 9999));
     }
   }, []);
 
-  const displayedDoctors = useMemo(() => sortDoctors(originalDoctors, currentSortOption), [originalDoctors, currentSortOption, sortDoctors]);
+  const displayedDoctors = useMemo(
+    () => sortDoctors(originalDoctors, currentSortOption),
+    [originalDoctors, currentSortOption, sortDoctors]
+  );
 
   const fetchDoctors = useCallback(async () => {
     setLoading(true);
@@ -260,32 +198,76 @@ const ChooseSpecial = () => {
         .eq("doctor_check", true)
         .order('display_order', { ascending: true, nullsFirst: false });
 
-      if (initialSpecialization) {
-        query = query.filter("specialization", "cs", `["${initialSpecialization}"]`);
-      } else if (searchQuery) {
-        const { data: rpcData, error: rpcError } = await supabase.rpc('search_doctors_by_name_or_specialization', { p_search_query: searchQuery });
+      if (searchQuery) {
+        const { data: rpcData, error: rpcError } = await supabase.rpc(
+          'search_doctors_by_name_or_specialization',
+          { p_search_query: searchQuery }
+        );
         if (rpcError) throw rpcError;
+        
         const doctorIds = rpcData.filter(d => d.doctor_check).map(d => d.user_id);
+        
         if (doctorIds.length === 0) {
-            setOriginalDoctors([]);
-            setLoading(false);
-            return;
+          setOriginalDoctors([]);
+          setLoading(false);
+          return;
         }
         query = query.in('user_id', doctorIds);
       }
       
       const { data, error: fetchError } = await query;
       if (fetchError) throw fetchError;
-      
-      const consultationCounts = await Promise.all(
-        data.map(d => 
-          supabase.from('patient_bookings').select('id', { count: 'exact', head: true }).eq('doctor_id', d.user_id).eq('consultation_conducted', true)
-        )
-      );
 
-      const processedDoctors = data.map((doctor, index) => ({
+      let filteredData = data;
+      
+      if (initialSpecialization) {
+        const searchSpec = initialSpecialization.toLowerCase().trim();
+
+        const specObj = specializationList.find(s => 
+          (s.value && s.value.toLowerCase() === searchSpec) ||
+          (s.slug && s.slug.toLowerCase() === searchSpec) ||
+          (s.nameKey && s.nameKey.toLowerCase() === searchSpec)
+        );
+
+        const possibleTerms = [searchSpec];
+        if (specObj) {
+          if (specObj.slug) possibleTerms.push(specObj.slug.toLowerCase().trim());
+          if (specObj.name_uk) possibleTerms.push(specObj.name_uk.toLowerCase().trim());
+          if (specObj.name_en) possibleTerms.push(specObj.name_en.toLowerCase().trim());
+          if (specObj.value) possibleTerms.push(specObj.value.toLowerCase().trim());
+        }
+
+        const rootTerms = possibleTerms.map(term => term.substring(0, 6)).filter(Boolean);
+
+        filteredData = data.filter(doctor => {
+          const rawSpec = doctor.specialization;
+          let parsedSpecs = [];
+          
+          try {
+             if (Array.isArray(rawSpec)) parsedSpecs = rawSpec;
+             else if (typeof rawSpec === 'string') parsedSpecs = JSON.parse(rawSpec);
+             else if (rawSpec && typeof rawSpec === 'object') parsedSpecs = Object.values(rawSpec);
+          } catch (e) {}
+
+          const isMatch = parsedSpecs.some(s => {
+            if (typeof s !== 'string') return false;
+            const sLower = s.toLowerCase().trim();
+            return possibleTerms.includes(sLower) || rootTerms.some(root => sLower.includes(root));
+          });
+
+          return isMatch;
+        });
+      }
+
+      if (filteredData.length === 0) {
+        setOriginalDoctors([]);
+        setLoading(false);
+        return;
+      }
+      
+      const processedDoctors = filteredData.map((doctor) => ({
         ...doctor,
-        consultations_count: consultationCounts[index].count || 0,
+        consultations_count: doctor.consultation_count || 0,
       }));
       
       setOriginalDoctors(processedDoctors);
@@ -294,7 +276,7 @@ const ChooseSpecial = () => {
     } finally {
       setLoading(false);
     }
-  }, [t, initialSpecialization, searchQuery]);
+  }, [t, initialSpecialization, searchQuery, specializationList]);
 
   useEffect(() => {
     fetchDoctors();
@@ -305,19 +287,19 @@ const ChooseSpecial = () => {
   }, [initialSpecialization, searchQuery]);
 
   const sortOptions = [
-    { label: t("sort_by_popularity"), value: "popularity" },
-    { label: t("sort_by_rating_desc"), value: "rating_desc" },
-    { label: t("sort_by_rating_asc"), value: "rating_asc" },
+    { label: t("sort_by_popularity"),      value: "popularity" },
+    { label: t("sort_by_rating_desc"),     value: "rating_desc" },
+    { label: t("sort_by_rating_asc"),      value: "rating_asc" },
     { label: t("sort_by_experience_desc"), value: "experience_desc" },
-    { label: t("sort_by_experience_asc"), value: "experience_asc" },
-    { label: t("sort_by_price_asc"), value: "price_asc" },
-    { label: t("sort_by_price_desc"), value: "price_desc" },
+    { label: t("sort_by_experience_asc"),  value: "experience_asc" },
+    { label: t("sort_by_price_asc"),       value: "price_asc" },
+    { label: t("sort_by_price_desc"),      value: "price_desc" },
   ];
 
   const toggleSortModal = (visible) => {
     if (visible) setSortModalVisible(true);
     Animated.parallel([
-      Animated.timing(fadeAnim, { toValue: visible ? 1 : 0, duration: 300, useNativeDriver: true }),
+      Animated.timing(fadeAnim,  { toValue: visible ? 1 : 0,   duration: 300, useNativeDriver: true }),
       Animated.timing(slideAnim, { toValue: visible ? 0 : 300, duration: 300, easing: Easing.out(Easing.ease), useNativeDriver: true }),
     ]).start(() => !visible && setSortModalVisible(false));
   };
@@ -329,8 +311,9 @@ const ChooseSpecial = () => {
 
   const getHeaderTitle = () => {
     if (initialSpecialization) {
-      const spec = specializationsList.find(s => s.value === initialSpecialization);
-      return spec ? t(spec.nameKey) : t("doctors_general");
+      const spec = specializationList.find(s => s.value === initialSpecialization);
+      if (spec) return getSpecName(spec, i18n.language, t);
+      return t("doctors_general");
     }
     if (searchQuery) return `${t("search_results_for")} "${searchQuery}"`;
     return t("doctors");
@@ -366,7 +349,13 @@ const ChooseSpecial = () => {
     }
     return (
       <ScrollView contentContainerStyle={styles.scrollViewContent}>
-        {displayedDoctors.map((doctor) => <DoctorCard key={doctor.user_id} doctor={doctor} />)}
+        {displayedDoctors.map((doctor) => (
+          <DoctorCard
+            key={doctor.user_id}
+            doctor={doctor}
+            specializationList={specializationList}
+          />
+        ))}
       </ScrollView>
     );
   };
@@ -388,20 +377,24 @@ const ChooseSpecial = () => {
 
       <Modal transparent={true} visible={isSortModalVisible} onRequestClose={() => toggleSortModal(false)}>
         <TouchableWithoutFeedback onPress={() => toggleSortModal(false)}>
-            <Animated.View style={[styles.modalOverlay, { opacity: fadeAnim }]}>
-                <TouchableWithoutFeedback>
-                    <Animated.View style={[styles.sortModalContainer, { transform: [{ translateY: slideAnim }] }]}>
-                        <View style={styles.modalHandle} />
-                        <Text style={styles.sortModalTitle}>{t("sort")}</Text>
-                        {sortOptions.map((option) => (
-                        <TouchableOpacity key={option.value} style={styles.sortOptionButton} onPress={() => handleSortOptionSelect(option)}>
-                            <Text style={[styles.sortOptionText, currentSortOption === option.value && styles.sortOptionTextSelected]}>{t(option.label)}</Text>
-                            {currentSortOption === option.value && <Ionicons name="checkmark-circle" size={moderateScale(22)} color="#0EB3EB" />}
-                        </TouchableOpacity>
-                        ))}
-                    </Animated.View>
-                </TouchableWithoutFeedback>
-            </Animated.View>
+          <Animated.View style={[styles.modalOverlay, { opacity: fadeAnim }]}>
+            <TouchableWithoutFeedback>
+              <Animated.View style={[styles.sortModalContainer, { transform: [{ translateY: slideAnim }] }]}>
+                <View style={styles.modalHandle} />
+                <Text style={styles.sortModalTitle}>{t("sort")}</Text>
+                {sortOptions.map((option) => (
+                  <TouchableOpacity key={option.value} style={styles.sortOptionButton} onPress={() => handleSortOptionSelect(option)}>
+                    <Text style={[styles.sortOptionText, currentSortOption === option.value && styles.sortOptionTextSelected]}>
+                      {t(option.label)}
+                    </Text>
+                    {currentSortOption === option.value && (
+                      <Ionicons name="checkmark-circle" size={moderateScale(22)} color="#0EB3EB" />
+                    )}
+                  </TouchableOpacity>
+                ))}
+              </Animated.View>
+            </TouchableWithoutFeedback>
+          </Animated.View>
         </TouchableWithoutFeedback>
       </Modal>
     </SafeAreaView>
@@ -531,7 +524,7 @@ const styles = StyleSheet.create({
     fontSize: moderateScale(14),
     fontFamily: "Mont-Medium",
     color: "#546E7A",
-    width: scale(110), // Фіксована ширина для вирівнювання
+    width: scale(110),
   },
   infoValueContainer: {
     flex: 1,

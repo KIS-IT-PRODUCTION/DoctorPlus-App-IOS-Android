@@ -19,9 +19,9 @@ import {
 import { StatusBar } from "expo-status-bar";
 import { Ionicons } from "@expo/vector-icons";
 import { useNavigation } from "@react-navigation/native";
-import { supabase } from "../../providers/supabaseClient";
+import { supabase } from "../../../providers/supabaseClient";
 import { useTranslation } from "react-i18next";
-import { countries } from '../../components/countries.js'; 
+import { countries } from '../../../components/countries.js'; 
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MotiView, AnimatePresence } from "moti";
 

@@ -16,22 +16,23 @@ import {
   Text,
   Animated,
   Easing,
-  Dimensions
+  Dimensions,
+  AppState
 } from "react-native";
 import { useNavigation, useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { useTranslation } from "react-i18next";
-import { supabase } from "../../providers/supabaseClient";
+import { supabase } from "../../../providers/supabaseClient";
 import * as Notifications from "expo-notifications";
 import * as Device from "expo-device";
 import { SafeAreaView } from "react-native-safe-area-context";
-import TabBar_doctor from "../../components/TopBar_doctor";
-import { useAuth } from "../../providers/AuthProvider";
+import TabBar_doctor from "../../../components/TopBar_doctor";
+import { useAuth } from "../../../providers/AuthProvider";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { specializations } from './constant/specializations.js';
+// ✅ ЗМІНА 1: додано loadSpecializations
+import { specializations as specializationsProxy, loadSpecializations, getSpecName } from '../constant/specializations.js';
 import styles from "./ProfileDoctorStyles";
 
-// Налаштування анімацій для Android
 if (
   Platform.OS === "android" &&
   UIManager.setLayoutAnimationEnabledExperimental
@@ -39,7 +40,6 @@ if (
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
 
-// Налаштування сповіщень
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
     shouldShowAlert: true,
@@ -50,7 +50,6 @@ Notifications.setNotificationHandler({
 
 async function registerForPushNotificationsAsync(userId) {
   let token;
-
   if (Platform.OS === "android") {
     await Notifications.setNotificationChannelAsync("default", {
       name: "default",
@@ -59,49 +58,35 @@ async function registerForPushNotificationsAsync(userId) {
       lightColor: "#FF231F7C",
     });
   }
-
   if (Device.isDevice) {
-    const { status: existingStatus } =
-      await Notifications.getPermissionsAsync();
+    const { status: existingStatus } = await Notifications.getPermissionsAsync();
     let finalStatus = existingStatus;
     if (existingStatus !== "granted") {
       const { status } = await Notifications.requestPermissionsAsync();
       finalStatus = status;
     }
     if (finalStatus !== "granted") {
-      Alert.alert(
-        "Помилка",
-        "Не вдалося отримати токен для push-сповіщень! Перевірте дозволи."
-      );
+      Alert.alert("Помилка", "Не вдалося отримати токен для push-сповіщень!");
       return;
     }
-
     try {
-      token = (
-        await Notifications.getExpoPushTokenAsync({
-          projectId: "e2619b61-6ef5-4958-90bc-a400bbc8c50a",
-        })
-      ).data;
+      token = (await Notifications.getExpoPushTokenAsync({
+        projectId: "e2619b61-6ef5-4958-90bc-a400bbc8c50a",
+      })).data;
     } catch (e) {
       console.error("Error getting Expo push token:", e);
       return;
     }
   } else {
-    console.log("Must use physical device for Push Notifications");
     return;
   }
-
   if (token && userId) {
     const { error } = await supabase
       .from("profile_doctor")
       .update({ notification_token: token })
       .eq("user_id", userId);
-
-    if (error) {
-      console.error("Error saving notification token:", error.message);
-    }
+    if (error) console.error("Error saving notification token:", error.message);
   }
-
   return token;
 }
 
@@ -136,226 +121,23 @@ const ValueBox = ({ children, t }) => {
 };
 
 const COUNTRY_FLAGS_MAP = {
-  "EN": "🇬🇧",
-  "UK": "🇺🇦",
-  "DE": "🇩🇪",
-  "PH": "🇵🇭",
-  "HR": "🇭🇷",
-  "CF": "🇨🇫",
-  "TD": "🇹🇩",
-  "CZ": "🇨🇿",
-  "CL": "🇨🇱",
-  "ME": "🇲🇪",
-  "LK": "🇱🇰",
-  "JM": "🇯🇲",
-  "UA": "🇺🇦",
-  "GB": "🇬🇧",
-  "US": "🇺🇸",
-  "CA": "🇨🇦",
-  "FR": "🇫🇷",
-  "PL": "🇵🇱",
-  "IT": "🇮🇹",
-  "ES": "🇪🇸",
-  "JP": "🇯🇵",
-  "CN": "🇨🇳",
-  "IN": "🇮🇳",
-  "AU": "🇦🇺",
-  "BR": "🇧🇷",
-  "TR": "🇹🇷",
-  "SE": "🇸🇪",
-  "CH": "🇨🇭",
-  "NL": "🇳🇱",
-  "NO": "🇳🇴",
-  "DK": "🇩🇰",
-  "FI": "🇫🇮",
-  "ZA": "🇿🇦",
-  "MX": "🇲🇽",
-  "KR": "🇰🇷",
-  "AR": "🇦🇷",
-  "IE": "🇮🇪",
-  "NZ": "🇳🇿",
-  "SG": "🇸🇬",
-  "IL": "🇮🇱",
-  "MY": "🇲🇾",
-  "TH": "🇹🇭",
-  "VN": "🇻🇳",
-  "ID": "🇮🇩",
-  "EG": "🇪🇬",
-  "NG": "🇳🇬",
-  "SA": "🇸🇦",
-  "AE": "🇦🇪",
-  "KW": "🇰🇼",
-  "QA": "🇶🇦",
-  "AT": "🇦🇹",
-  "AZ": "🇦🇿",
-  "AL": "🇦🇱",
-  "DZ": "🇩🇿",
-  "AO": "🇦🇴",
-  "AD": "🇦🇩",
-  "AG": "🇦🇬",
-  "AF": "🇦🇫",
-  "BS": "🇧🇸",
-  "BD": "🇧🇩",
-  "BB": "🇧🇧",
-  "BH": "🇧🇭",
-  "BZ": "🇧🇿",
-  "BE": "🇧🇪",
-  "BJ": "🇧🇯",
-  "BY": "🇧🇾",
-  "BG": "🇧🇬",
-  "BO": "🇧🇴",
-  "BA": "🇧🇦",
-  "BW": "🇧🇼",
-  "BN": "🇧🇳",
-  "BF": "🇧🇫",
-  "BI": "🇧🇮",
-  "BT": "🇧🇹",
-  "VU": "🇻🇺",
-  "VE": "🇻🇪",
-  "AM": "🇦🇲",
-  "GA": "🇬🇦",
-  "HT": "🇭🇹",
-  "GM": "🇬🇲",
-  "GH": "🇬🇭",
-  "GY": "🇬🇾",
-  "GT": "🇬🇹",
-  "GN": "🇬🇳",
-  "GW": "🇬🇼",
-  "HN": "🇭🇳",
-  "GD": "🇬🇩",
-  "GR": "🇬🇷",
-  "GE": "🇬🇪",
-  "DJ": "🇩🇯",
-  "DM": "🇩🇲",
-  "DO": "🇩🇴",
-  "CD": "🇨🇩",
-  "EC": "🇪🇨",
-  "GQ": "🇬🇶",
-  "ER": "🇪🇷",
-  "SZ": "🇸🇿",
-  "EE": "🇪🇪",
-  "ET": "🇪🇹",
-  "YE": "🇾🇪",
-  "ZM": "🇿🇲",
-  "ZW": "🇿🇼",
-  "IR": "🇮🇷",
-  "IS": "🇮🇸",
-  "IQ": "🇮🇶",
-  "JO": "🇯🇴",
-  "CV": "🇨🇻",
-  "KZ": "🇰🇿",
-  "KH": "🇰🇭",
-  "CM": "🇨🇲",
-  "KE": "🇰🇪",
-  "KG": "🇰🇬",
-  "CY": "🇨🇾",
-  "KI": "🇰🇮",
-  "CO": "🇨🇴",
-  "KM": "🇰🇲",
-  "CR": "🇨🇷",
-  "CI": "🇨🇮",
-  "CU": "🇨🇺",
-  "LA": "🇱🇦",
-  "LV": "🇱🇻",
-  "LS": "🇱🇸",
-  "LT": "🇱🇹",
-  "LR": "🇱🇷",
-  "LB": "🇱🇧",
-  "LY": "🇱🇾",
-  "LI": "🇱🇮",
-  "LU": "🇱🇺",
-  "MM": "🇲🇲",
-  "MU": "🇲🇺",
-  "MR": "🇲🇷",
-  "MG": "🇲🇬",
-  "MW": "🇲🇼",
-  "ML": "🇲🇱",
-  "MV": "🇲🇻",
-  "MT": "🇲🇹",
-  "MA": "🇲🇦",
-  "MH": "🇲🇭",
-  "MZ": "🇲🇿",
-  "MD": "🇲🇩",
-  "MC": "🇲🇨",
-  "MN": "🇲🇳",
-  "NA": "🇳🇦",
-  "NR": "🇳🇷",
-  "NP": "🇳🇵",
-  "NE": "🇳🇪",
-  "NI": "🇳🇮",
-  "OM": "🇴🇲",
-  "PK": "🇵🇰",
-  "PW": "🇵🇼",
-  "PA": "🇵🇦",
-  "PG": "🇵🇬",
-  "PY": "🇵🇾",
-  "PE": "🇵🇪",
-  "SS": "🇸🇸",
-  "KP": "🇰🇵",
-  "MK": "🇲🇰",
-  "PT": "🇵🇹",
-  "CG": "🇨🇬",
-  "RU": "🇷🇺",
-  "RW": "🇷🇼",
-  "RO": "🇷🇴",
-  "SV": "🇸🇻",
-  "WS": "🇼🇸",
-  "SM": "🇸🇲",
-  "ST": "🇸🇹",
-  "SC": "🇸🇨",
-  "SN": "🇸🇳",
-  "VC": "🇻🇨",
-  "KN": "🇰🇳",
-  "LC": "🇱🇨",
-  "RS": "🇷🇸",
-  "SY": "🇸🇾",
-  "SK": "🇸🇰",
-  "SI": "🇸🇮",
-  "SB": "🇸🇧",
-  "SO": "🇸🇴",
-  "SD": "🇸🇩",
-  "SR": "🇸🇷",
-  "TL": "🇹🇱",
-  "SL": "🇸🇱",
-  "TJ": "🇹🇯",
-  "TZ": "🇹🇿",
-  "TG": "🇹🇬",
-  "TO": "🇹🇴",
-  "TT": "🇹🇹",
-  "TV": "🇹🇻",
-  "TN": "🇹🇳",
-  "TM": "🇹🇲",
-  "UG": "🇺🇬",
-  "HU": "🇭🇺",
-  "UZ": "🇺🇿",
-  "UY": "🇺🇾",
-  "FM": "🇫🇲",
-  "FJ": "🇫🇯",
+  "EN": "🇬🇧", "UK": "🇺🇦", "DE": "🇩🇪", "PH": "🇵🇭", "HR": "🇭🇷", "CF": "🇨🇫", "TD": "🇹🇩", "CZ": "🇨🇿", "CL": "🇨🇱", "ME": "🇲🇪", "LK": "🇱🇰", "JM": "🇯🇲", "UA": "🇺🇦", "GB": "🇬🇧", "US": "🇺🇸", "CA": "🇨🇦", "FR": "🇫🇷", "PL": "🇵🇱", "IT": "🇮🇹", "ES": "🇪🇸", "JP": "🇯🇵", "CN": "🇨🇳", "IN": "🇮🇳", "AU": "🇦🇺", "BR": "🇧🇷", "TR": "🇹🇷", "SE": "🇸🇪", "CH": "🇨🇭", "NL": "🇳🇱", "NO": "🇳🇴", "DK": "🇩🇰", "FI": "🇫🇮", "ZA": "🇿🇦", "MX": "🇲🇽", "KR": "🇰🇷", "AR": "🇦🇷", "IE": "🇮🇪", "NZ": "🇳🇿", "SG": "🇸🇬", "IL": "🇮🇱", "MY": "🇲🇾", "TH": "🇹🇭", "VN": "🇻🇳", "ID": "🇮🇩", "EG": "🇪🇬", "NG": "🇳🇬", "SA": "🇸🇦", "AE": "🇦🇪", "KW": "🇰🇼", "QA": "🇶🇦", "AT": "🇦🇹", "AZ": "🇦🇿", "AL": "🇦🇱", "DZ": "🇩🇿", "AO": "🇦🇴", "AD": "🇦🇩", "AG": "🇦🇬", "AF": "🇦🇫", "BS": "🇧🇸", "BD": "🇧🇩", "BB": "🇧🇧", "BH": "🇧🇭", "BZ": "🇧🇿", "BE": "🇧🇪", "BJ": "🇧🇯", "BY": "🇧🇾", "BG": "🇧🇬", "BO": "🇧🇴", "BA": "🇧🇦", "BW": "🇧🇼", "BN": "🇧🇳", "BF": "🇧🇫", "BI": "🇧🇮", "BT": "🇧🇹", "VU": "🇻🇺", "VE": "🇻🇪", "AM": "🇦🇲", "GA": "🇬🇦", "HT": "🇭🇹", "GM": "🇬🇲", "GH": "🇬🇭", "GY": "🇬🇾", "GT": "🇬🇹", "GN": "🇬🇳", "GW": "🇬🇼", "HN": "🇭🇳", "GD": "🇬🇩", "GR": "🇬🇷", "GE": "🇬🇪", "DJ": "🇩🇯", "DM": "🇩🇲", "DO": "🇩🇴", "CD": "🇨🇩", "EC": "🇪🇨", "GQ": "🇬🇶", "ER": "🇪🇷", "SZ": "🇸🇿", "EE": "🇪🇪", "ET": "🇪🇹", "YE": "🇾🇪", "ZM": "🇿🇲", "ZW": "🇿🇼", "IR": "🇮🇷", "IS": "🇮🇸", "IQ": "🇮🇶", "JO": "🇯🇴", "CV": "🇨🇻", "KZ": "🇰🇿", "KH": "🇰🇭", "CM": "🇨🇲", "KE": "🇰🇪", "KG": "🇰🇬", "CY": "🇨🇾", "KI": "🇰🇮", "CO": "🇨🇴", "KM": "🇰🇲", "CR": "🇨🇷", "CI": "🇨🇮", "CU": "🇨🇺", "LA": "🇱🇦", "LV": "🇱🇻", "LS": "🇱🇸", "LT": "🇱🇹", "LR": "🇱🇷", "LB": "🇱🇧", "LY": "🇱🇾", "LI": "🇱🇮", "LU": "🇱🇺", "MM": "🇲🇲", "MU": "🇲🇺", "MR": "🇲🇷", "MG": "🇲🇬", "MW": "🇲🇼", "ML": "🇲🇱", "MV": "🇲🇻", "MT": "🇲🇹", "MA": "🇲🇦", "MH": "🇲🇭", "MZ": "🇲🇿", "MD": "🇲🇩", "MC": "🇲🇨", "MN": "🇲🇳", "NA": "🇳🇦", "NR": "🇳🇷", "NP": "🇳🇵", "NE": "🇳🇪", "NI": "🇳🇮", "OM": "🇴🇲", "PK": "🇵🇰", "PW": "🇵🇼", "PA": "🇵🇦", "PG": "🇵🇬", "PY": "🇵🇾", "PE": "🇵🇪", "SS": "🇸🇸", "KP": "🇰🇵", "MK": "🇲🇰", "PT": "🇵🇹", "CG": "🇨🇬", "RU": "🇷🇺", "RW": "🇷🇼", "RO": "🇷🇴", "SV": "🇸🇻", "WS": "🇼🇸", "SM": "🇸🇲", "ST": "🇸🇹", "SC": "🇸🇨", "SN": "🇸🇳", "VC": "🇻🇨", "KN": "🇰🇳", "LC": "🇱🇨", "RS": "🇷🇸", "SY": "🇸🇾", "SK": "🇸🇰", "SI": "🇸🇮", "SB": "🇸🇧", "SO": "🇸🇴", "SD": "🇸🇩", "SR": "🇸🇷", "TL": "🇹🇱", "SL": "🇸🇱", "TJ": "🇹🇯", "TZ": "🇹🇿", "TG": "🇹🇬", "TO": "🇹🇴", "TT": "🇹🇹", "TV": "🇹🇻", "TN": "🇹🇳", "TM": "🇹🇲", "UG": "🇺🇬", "HU": "🇭🇺", "UZ": "🇺🇿", "UY": "🇺🇾", "FM": "🇫🇲", "FJ": "🇫🇯",
 };
 
 const LanguageFlags = ({ languages }) => {
-  const getFlag = (code) => {
-    return COUNTRY_FLAGS_MAP[String(code).toUpperCase()] || "❓";
-  };
-
-  if (!languages || languages.length === 0) {
-    return null;
-  }
+  const getFlag = (code) => COUNTRY_FLAGS_MAP[String(code).toUpperCase()] || "❓";
+  if (!languages || languages.length === 0) return null;
   return (
     <View style={styles.flagsContainer}>
-      {languages.map(
-        (lang, index) =>
-          typeof lang === "string" && (
-            <Text key={index} style={styles.flagText}>
-              {getFlag(lang)}
-            </Text>
-          )
+      {languages.map((lang, index) =>
+        typeof lang === "string" && (
+          <Text key={index} style={styles.flagText}>{getFlag(lang)}</Text>
+        )
       )}
     </View>
   );
 };
 
-// --- КОМПОНЕНТ СЛАЙД-ШОУ ---
 const DocumentSlideshow = ({ title, data, placeholderText, loading, error, setLoading, setError }) => {
   const [activeIndex, setActiveIndex] = useState(0);
   const scrollViewRef = useRef(null);
@@ -378,7 +160,6 @@ const DocumentSlideshow = ({ title, data, placeholderText, loading, error, setLo
   const handleScroll = (event) => {
     const scrollPosition = event.nativeEvent.contentOffset.x;
     const windowWidth = Dimensions.get("window").width;
-    // Враховуємо margin/padding (приблизно 80)
     const index = Math.round(scrollPosition / (windowWidth - 80));
     setActiveIndex(index);
   };
@@ -414,32 +195,18 @@ const DocumentSlideshow = ({ title, data, placeholderText, loading, error, setLo
                 style={styles.slideImage}
                 resizeMode="cover"
                 onLoad={() => setLoading && setLoading(false)}
-                onError={() => {
-                  setLoading && setLoading(false);
-                  setError && setError(true);
-                }}
+                onError={() => { setLoading && setLoading(false); setError && setError(true); }}
               />
               {loading && !error && index === 0 && (
-                <ActivityIndicator
-                  size="large"
-                  color="#0EB3EB"
-                  style={styles.imageLoadingIndicator}
-                />
+                <ActivityIndicator size="large" color="#0EB3EB" style={styles.imageLoadingIndicator} />
               )}
             </View>
           ))}
         </ScrollView>
-        
         {hasMultiple && (
           <View style={styles.paginationContainer}>
             {images.map((_, index) => (
-              <View
-                key={index}
-                style={[
-                  styles.paginationDot,
-                  activeIndex === index && styles.paginationDotActive
-                ]}
-              />
+              <View key={index} style={[styles.paginationDot, activeIndex === index && styles.paginationDotActive]} />
             ))}
           </View>
         )}
@@ -464,55 +231,58 @@ const Profile_doctor = ({ route }) => {
 
   const [unreadNotificationsCount, setUnreadNotificationsCount] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
-  
   const [isLanguageModalVisible, setIsLanguageModalVisible] = useState(false);
   const [isProfileCompletionModalVisible, setIsProfileCompletionModalVisible] = useState(false);
 
-  // Стани завантаження фото
   const [loadingAvatar, setLoadingAvatar] = useState(true);
   const [loadingCertificate, setLoadingCertificate] = useState(true);
   const [loadingDiploma, setLoadingDiploma] = useState(true);
-
   const [avatarError, setAvatarError] = useState(false);
   const [certificateError, setCertificateError] = useState(false);
   const [diplomaError, setDiplomaError] = useState(false);
 
   const [activeTab, setActiveTab] = useState("Profile_doctor");
 
-  // Анімації
+  // ✅ ЗМІНА 2: стейт для актуального списку спеціальностей з Supabase
+  const [specializationList, setSpecializationList] = useState([...specializationsProxy]);
+
   const timeIconRotateAnim = useRef(new Animated.Value(0)).current;
   const settingsIconRotateAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+  const subscription = AppState.addEventListener('change', async (nextState) => {
+    if (nextState === 'active') {
+      const targetId = doctorIdFromParams || session?.user?.id;
+      if (!targetId) return;
+      await fetchDoctorProfile(targetId, true); // тихий рефреш без лоадера
+    }
+  });
+
+  return () => subscription.remove();
+}, [doctorIdFromParams, session?.user?.id, fetchDoctorProfile]);
 
   useEffect(() => {
     const startRotation = (animatedValue) => {
       animatedValue.setValue(0);
       Animated.timing(animatedValue, {
-        toValue: 1,
-        duration: 3000,
-        easing: Easing.linear,
-        useNativeDriver: true,
+        toValue: 1, duration: 3000, easing: Easing.linear, useNativeDriver: true,
       }).start(() => startRotation(animatedValue));
     };
-
     startRotation(timeIconRotateAnim);
     startRotation(settingsIconRotateAnim);
   }, []);
 
-  const timeIconRotate = timeIconRotateAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: ['0deg', '360deg'],
-  });
+  const timeIconRotate = timeIconRotateAnim.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
+  const settingsIconRotate = settingsIconRotateAnim.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
 
-  const settingsIconRotate = settingsIconRotateAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: ['0deg', '360deg'],
-  });
+  // ✅ ЗМІНА 3: завантажуємо спеціальності при монтуванні
+  useEffect(() => {
+    loadSpecializations().then(loaded => setSpecializationList([...loaded]));
+  }, []);
 
   useEffect(() => {
     const userId = session?.user?.id;
-    if (userId) {
-      registerForPushNotificationsAsync(userId);
-    }
+    if (userId) registerForPushNotificationsAsync(userId);
   }, [session]);
 
   const fetchDoctorProfile = useCallback(async (userId, isRefresh = false) => {
@@ -529,30 +299,22 @@ const Profile_doctor = ({ route }) => {
 
     try {
       const { data: anketaData, error: anketaError } = await supabase
-        .from('anketa_doctor')
-        .select('*')
-        .eq('user_id', userId)
-        .single();
-
+        .from('anketa_doctor').select('*').eq('user_id', userId).single();
       if (anketaError && anketaError.code !== 'PGRST116') throw anketaError;
 
       const { data: profileData, error: profileError } = await supabase
-          .from('profile_doctor')
-          .select(`user_id, full_name, email, phone, country, doctor_points, language`)
-          .eq('user_id', userId)
-          .single();
-
+        .from('profile_doctor')
+        .select('user_id, full_name, email, phone, country, doctor_points, language')
+        .eq('user_id', userId).single();
       if (profileError) throw profileError;
-      
-      const combinedData = { ...profileData, ...anketaData };
 
+      const combinedData = { ...profileData, ...anketaData };
       if (anketaData || profileData) {
         LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
         setDoctorData(combinedData);
       } else {
         setError('Не вдалося знайти профіль лікаря.');
       }
-
     } catch (err) {
       console.error("Помилка при завантаженні профілю лікаря:", err);
       setError(err.message);
@@ -564,17 +326,11 @@ const Profile_doctor = ({ route }) => {
   const checkProfileCompleteness = useCallback((profile) => {
     if (!profile) return false;
     return (
-      profile.full_name &&
-      profile.avatar_url &&
-      profile.consultation_cost != null &&
-      profile.experience_years != null &&
-      profile.work_location &&
-      profile.achievements &&
-      profile.about_me &&
-      (profile.communication_languages?.length > 0) &&
-      (profile.specialization?.length > 0) &&
-      profile.diploma_url &&
-      profile.certificate_photo_url
+      profile.full_name && profile.avatar_url &&
+      profile.consultation_cost != null && profile.experience_years != null &&
+      profile.work_location && profile.achievements && profile.about_me &&
+      (profile.communication_languages?.length > 0) && (profile.specialization?.length > 0) &&
+      profile.diploma_url && profile.certificate_photo_url
     );
   }, []);
 
@@ -592,51 +348,30 @@ const Profile_doctor = ({ route }) => {
       fetchDoctorProfile(targetId);
     }
   }, [doctorIdFromParams, session?.user?.id, doctorData, fetchDoctorProfile]);
-  
-  useFocusEffect(
-    useCallback(() => {
-      setActiveTab("Profile_doctor");
-    }, [])
-  );
+
+  useFocusEffect(useCallback(() => { setActiveTab("Profile_doctor"); }, []));
 
   const fetchUnreadNotificationsCount = useCallback(async () => {
     const userId = session?.user?.id;
-    if (!userId) {
-      setUnreadNotificationsCount(0);
-      return;
-    }
+    if (!userId) { setUnreadNotificationsCount(0); return; }
     try {
       const { count, error } = await supabase
-        .from("doctor_notifications")
-        .select("id", { count: "exact" })
-        .eq("doctor_id", userId)
-        .eq("is_read", false);
-
+        .from("doctor_notifications").select("id", { count: "exact" })
+        .eq("doctor_id", userId).eq("is_read", false);
       if (!error) setUnreadNotificationsCount(count || 0);
-    } catch (err) {
-      console.error(err);
-    }
+    } catch (err) { console.error(err); }
   }, [session?.user?.id]);
 
-  useFocusEffect(
-    useCallback(() => {
-      fetchUnreadNotificationsCount();
-    }, [fetchUnreadNotificationsCount])
-  );
+  useFocusEffect(useCallback(() => { fetchUnreadNotificationsCount(); }, [fetchUnreadNotificationsCount]));
 
   useEffect(() => {
     const userId = session?.user?.id;
     if (!userId || !isProfileOwner) return;
-
     const channel = supabase
       .channel(`doctor_notifications:${userId}`)
-      .on('postgres_changes', { 
-          event: '*', schema: 'public', table: 'doctor_notifications', filter: `doctor_id=eq.${userId}`
-        },
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'doctor_notifications', filter: `doctor_id=eq.${userId}` },
         () => fetchUnreadNotificationsCount()
-      )
-      .subscribe();
-
+      ).subscribe();
     return () => { supabase.removeChannel(channel); };
   }, [session?.user?.id, isProfileOwner, fetchUnreadNotificationsCount]);
 
@@ -653,7 +388,6 @@ const Profile_doctor = ({ route }) => {
       await i18n.changeLanguage(langCode);
       await AsyncStorage.setItem('user_language', langCode);
       closeLanguageModal();
-
       if (isProfileOwner && session?.user?.id) {
         setDoctorData(prev => ({ ...prev, language: langCode }));
         await supabase.from('profile_doctor').update({ language: langCode }).eq('user_id', session.user.id);
@@ -695,9 +429,7 @@ const Profile_doctor = ({ route }) => {
     try {
       const parsed = JSON.parse(value);
       return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
+    } catch { return []; }
   }, []);
 
   const getLanguages = useCallback((languagesData) => {
@@ -708,22 +440,23 @@ const Profile_doctor = ({ route }) => {
     }).filter(code => COUNTRY_FLAGS_MAP[code]);
   }, [getParsedArray]);
 
+  // ✅ ЗМІНА 4: getSpecializations використовує specializationList з Supabase
+  // Пріоритет: name_uk (з БД) → t(nameKey) (i18n) → сам ключ
   const getSpecializations = useCallback((specializationData) => {
     const parsedSpecs = getParsedArray(specializationData);
-    if (parsedSpecs.length > 0) {
-      if (typeof parsedSpecs[0] === "string") {
-        return parsedSpecs
-          .map((specValue) => {
-            const specObj = specializations.find((s) => s.value === specValue);
-            return specObj ? t(specObj.nameKey) : specValue;
-          })
-          .join(", ");
-      } else if (typeof parsedSpecs[0] === "object" && parsedSpecs[0].nameKey) {
-        return parsedSpecs.map((specObj) => t(`categories.${specObj.nameKey}`)).join(", ");
-      }
-    }
-    return t("not_specified");
-  }, [getParsedArray, t]);
+    if (parsedSpecs.length === 0) return t("not_specified");
+
+    return parsedSpecs.map((specValue) => {
+      // Підтримка обох форматів: рядок "cardiologist" або об'єкт { nameKey: "cardiologist" }
+      const value = typeof specValue === "object" && specValue?.nameKey
+        ? specValue.nameKey
+        : String(specValue).replace('categories.', '');
+
+      const spec = specializationList.find(s => s.value === value);
+      if (!spec) return value; // невідома — показуємо ключ
+      return getSpecName(spec, i18n.language, t);
+    }).join(", ");
+  }, [specializationList, getParsedArray, t]);
 
   const onRetry = useCallback(() => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
@@ -732,9 +465,7 @@ const Profile_doctor = ({ route }) => {
     if (targetId) fetchDoctorProfile(targetId);
   }, [doctorIdFromParams, session?.user?.id, fetchDoctorProfile]);
 
-  const onBackToHome = useCallback(() => {
-    navigation.navigate("HomeScreen");
-  }, [navigation]);
+  const onBackToHome = useCallback(() => navigation.navigate("HomeScreen"), [navigation]);
 
   const onGoToAnketa = useCallback(() => {
     setIsProfileCompletionModalVisible(false);
@@ -790,7 +521,7 @@ const Profile_doctor = ({ route }) => {
             <Ionicons name="information-circle-outline" size={50} color="#0EB3EB" />
             <Text style={styles.noDoctorText}>{t("doctor_not_found")}</Text>
             <TouchableOpacity style={styles.backToHomeButton} onPress={onBackToHome}>
-                <Text style={styles.backToHomeButtonText}>{t("back_to_home")}</Text>
+              <Text style={styles.backToHomeButtonText}>{t("back_to_home")}</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -798,24 +529,24 @@ const Profile_doctor = ({ route }) => {
         <>
           <View style={styles.header}>
             <TouchableOpacity style={styles.languageSelectButton} onPress={openLanguageModal}>
-                <Text style={styles.languageButtonText}>
-                  {(finalDoctorData.language || i18n.language).toUpperCase()}
-                </Text>
+              <Text style={styles.languageButtonText}>
+                {(finalDoctorData.language || i18n.language).toUpperCase()}
+              </Text>
               <Ionicons name="globe-outline" size={16} color="#0EB3EB" />
             </TouchableOpacity>
-
             <Text style={styles.headerTitle}>{t("profile_doctor")}</Text>
             {isProfileOwner && (
               <TouchableOpacity style={styles.notificationButton} onPress={() => navigation.navigate("Messege")}>
-                 <Ionicons name="mail-outline" size={24} color="#0EB3EB" />
-                  {unreadNotificationsCount > 0 && (
-                    <View style={styles.notificationBadge}>
-                      <Text style={styles.notificationNumber}>{unreadNotificationsCount}</Text>
-                    </View>
-                  )}
+                <Ionicons name="mail-outline" size={24} color="#0EB3EB" />
+                {unreadNotificationsCount > 0 && (
+                  <View style={styles.notificationBadge}>
+                    <Text style={styles.notificationNumber}>{unreadNotificationsCount}</Text>
+                  </View>
+                )}
               </TouchableOpacity>
             )}
           </View>
+
           <ScrollView
             style={styles.scrollView}
             contentContainerStyle={styles.scrollViewContent}
@@ -835,13 +566,9 @@ const Profile_doctor = ({ route }) => {
                     <Image
                       key={finalDoctorData.avatar_url}
                       source={{ uri: finalDoctorData.avatar_url }}
-                      defaultAvatarUrl={defaultAvatarUrl}
                       style={styles.avatar}
                       onLoad={() => setLoadingAvatar(false)}
-                      onError={() => {
-                        setLoadingAvatar(false);
-                        setAvatarError(true);
-                      }}
+                      onError={() => { setLoadingAvatar(false); setAvatarError(true); }}
                     />
                     {loadingAvatar && !avatarError && (
                       <ActivityIndicator size="large" color="#0EB3EB" style={styles.avatarLoadingIndicator} />
@@ -851,11 +578,12 @@ const Profile_doctor = ({ route }) => {
                   <Image source={{ uri: defaultAvatarUrl }} style={styles.avatar} />
                 )}
               </View>
+
               <View style={styles.doctorDetails}>
                 <Text style={styles.doctorName}>
                   {finalDoctorData.full_name || t("not_specified")}
                 </Text>
-                
+
                 <View style={styles.infoRowDynamic}>
                   <Text style={styles.label}>{t("rating")}:</Text>
                   <View style={styles.valueBox}>
@@ -880,6 +608,7 @@ const Profile_doctor = ({ route }) => {
                   </ValueBox>
                 </View>
 
+                {/* ✅ ЗМІНА 5: спеціалізації відображаються з name_uk або i18n перекладом */}
                 <View style={styles.infoRowDynamic}>
                   <Text style={styles.label}>{t("specialization")}:</Text>
                   <ValueBox t={t}>{getSpecializations(finalDoctorData.specialization)}</ValueBox>
@@ -904,25 +633,19 @@ const Profile_doctor = ({ route }) => {
               </View>
             </View>
 
-            <TouchableOpacity
-              style={styles.actionButton}
-              onPress={handleChooseConsultationTime}
-            >
-                <Animated.View style={{ transform: [{ rotate: timeIconRotate }] }}>
-                    <Ionicons name="time-outline" size={24} color="white" style={styles.buttonIcon} />
-                </Animated.View>
-                <Text style={styles.actionButtonText}>{t("choose_consultation_time")}</Text>
+            <TouchableOpacity style={styles.actionButton} onPress={handleChooseConsultationTime}>
+              <Animated.View style={{ transform: [{ rotate: timeIconRotate }] }}>
+                <Ionicons name="time-outline" size={24} color="white" style={styles.buttonIcon} />
+              </Animated.View>
+              <Text style={styles.actionButtonText}>{t("choose_consultation_time")}</Text>
             </TouchableOpacity>
-            
+
             {isProfileOwner && (
-              <TouchableOpacity
-                style={styles.actionButton}
-                onPress={handleProfileDoctorSettingsPress}
-              >
-                  <Animated.View style={{ transform: [{ rotate: settingsIconRotate }] }}>
-                      <Ionicons name="settings-outline" size={24} color="white" style={styles.buttonIcon} />
-                  </Animated.View>
-                  <Text style={styles.actionButtonText}>{t("profile_doctor_settings")}</Text>
+              <TouchableOpacity style={styles.actionButton} onPress={handleProfileDoctorSettingsPress}>
+                <Animated.View style={{ transform: [{ rotate: settingsIconRotate }] }}>
+                  <Ionicons name="settings-outline" size={24} color="white" style={styles.buttonIcon} />
+                </Animated.View>
+                <Text style={styles.actionButtonText}>{t("profile_doctor_settings")}</Text>
               </TouchableOpacity>
             )}
 
@@ -938,14 +661,11 @@ const Profile_doctor = ({ route }) => {
             {finalDoctorData.achievements && finalDoctorData.achievements.length > 0 && (
               <View style={styles.sectionContainer}>
                 <Text style={styles.sectionHeader}>{t("achievements")}</Text>
-                <Text style={styles.sectionContent}>
-                  {finalDoctorData.achievements}
-                </Text>
+                <Text style={styles.sectionContent}>{finalDoctorData.achievements}</Text>
               </View>
             )}
 
-            {/* Слайд-шоу дипломів */}
-            <DocumentSlideshow 
+            <DocumentSlideshow
               title={t("diploma_photo")}
               data={finalDoctorData.diploma_url}
               placeholderText={t("no_diploma_photo")}
@@ -955,8 +675,7 @@ const Profile_doctor = ({ route }) => {
               setError={setDiplomaError}
             />
 
-            {/* Слайд-шоу сертифікатів */}
-            <DocumentSlideshow 
+            <DocumentSlideshow
               title={t("certificate_photo")}
               data={finalDoctorData.certificate_photo_url}
               placeholderText={t("no_certificate_photo")}
@@ -965,30 +684,17 @@ const Profile_doctor = ({ route }) => {
               setLoading={setLoadingCertificate}
               setError={setCertificateError}
             />
-
           </ScrollView>
 
-          {/* Модальне вікно мови */}
-          <Modal
-            animationType="fade"
-            transparent={true}
-            visible={isLanguageModalVisible}
-            onRequestClose={closeLanguageModal}
-          >
+          <Modal animationType="fade" transparent={true} visible={isLanguageModalVisible} onRequestClose={closeLanguageModal}>
             <TouchableWithoutFeedback onPress={closeLanguageModal}>
               <View style={styles.modalOverlay}>
                 <TouchableWithoutFeedback onPress={() => {}}>
                   <View style={styles.languageModalContent}>
                     <Text style={styles.modalTitle}>{t("selectLanguage")}</Text>
                     {languagesForModal.map((item) => (
-                      <TouchableOpacity
-                        key={item.code}
-                        style={styles.languageOption}
-                        onPress={() => handleLanguageSelect(item.code)}
-                      >
-                        <Text style={styles.languageOptionText}>
-                          {t(item.nameKey)}
-                        </Text>
+                      <TouchableOpacity key={item.code} style={styles.languageOption} onPress={() => handleLanguageSelect(item.code)}>
+                        <Text style={styles.languageOptionText}>{t(item.nameKey)}</Text>
                       </TouchableOpacity>
                     ))}
                   </View>
@@ -997,7 +703,6 @@ const Profile_doctor = ({ route }) => {
             </TouchableWithoutFeedback>
           </Modal>
 
-          {/* Модальне вікно заповнення профілю */}
           {isProfileOwner && !checkProfileCompleteness(doctorData) && (
             <Modal
               animationType="fade"
@@ -1005,10 +710,7 @@ const Profile_doctor = ({ route }) => {
               visible={isProfileCompletionModalVisible}
               onRequestClose={() => setIsProfileCompletionModalVisible(false)}
             >
-              <Pressable
-                style={styles.modalOverlay}
-                onPressOut={() => setIsProfileCompletionModalVisible(false)}
-              >
+              <Pressable style={styles.modalOverlay} onPressOut={() => setIsProfileCompletionModalVisible(false)}>
                 <TouchableWithoutFeedback>
                   <View style={styles.modalView}>
                     <Ionicons name="information-circle-outline" style={styles.modalIcon} />
@@ -1017,10 +719,7 @@ const Profile_doctor = ({ route }) => {
                     <TouchableOpacity style={styles.modalButton} onPress={onGoToAnketa}>
                       <Text style={styles.modalButtonText}>{t("go_to_profile_settings")}</Text>
                     </TouchableOpacity>
-                    <TouchableOpacity
-                      style={styles.modalCancelButton}
-                      onPress={() => setIsProfileCompletionModalVisible(false)}
-                    >
+                    <TouchableOpacity style={styles.modalCancelButton} onPress={() => setIsProfileCompletionModalVisible(false)}>
                       <Text style={styles.modalCancelButtonText}>{t("maybe_later")}</Text>
                     </TouchableOpacity>
                   </View>
@@ -1031,7 +730,7 @@ const Profile_doctor = ({ route }) => {
 
           <TabBar_doctor activeTab={activeTab} onTabPress={handleTabPress} />
         </>
-      ) : null }
+      ) : null}
     </SafeAreaView>
   );
 };

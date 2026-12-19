@@ -17,10 +17,10 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { useNavigation, useFocusEffect } from "@react-navigation/native"; // Переконайтеся, що useNavigation імпортовано
 import { useTranslation } from "react-i18next";
-import Icon from "../../assets/icon.svg";
-import TabBar_doctor from "../../components/TopBar_doctor"; // Перевірте шлях до TabBar_doctor
-import { supabase } from "../../providers/supabaseClient";
-import { useAuth } from "../../providers/AuthProvider";
+import Icon from "../../../assets/icon.svg";
+import TabBar_doctor from "../../../components/TopBar_doctor"; // Перевірте шлях до TabBar_doctor
+import { supabase } from "../../../providers/supabaseClient";
+import { useAuth } from "../../../providers/AuthProvider";
 
 const { width } = Dimensions.get("window");
 

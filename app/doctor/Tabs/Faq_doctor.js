@@ -14,11 +14,11 @@ import {
   ActivityIndicator,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import Icon from "../../assets/icon.svg";
+import Icon from "../../../assets/icon.svg";
 import { useNavigation, useFocusEffect } from "@react-navigation/native";
 import { useTranslation } from "react-i18next";
-import TabBar_doctor from "../../components/TopBar_doctor"; 
-import { supabase } from "../../providers/supabaseClient"; // Імпортуємо клієнт Supabase
+import TabBar_doctor from "../../../components/TopBar_doctor"; 
+import { supabase } from "../../../providers/supabaseClient"; // Імпортуємо клієнт Supabase
 
 if (
   Platform.OS === "android" &&

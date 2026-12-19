@@ -16,9 +16,9 @@ import {
 } from "react-native";
 import { useTranslation } from "react-i18next";
 import { useNavigation } from "@react-navigation/native";
-import Icon from "../assets/icon.svg";
+import Icon from "../../../assets/icon.svg";
 import { Ionicons } from "@expo/vector-icons";
-import { supabase } from "../providers/supabaseClient";
+import { supabase } from "../../../providers/supabaseClient";
 
 const WriteReview = () => {
   const { t } = useTranslation();

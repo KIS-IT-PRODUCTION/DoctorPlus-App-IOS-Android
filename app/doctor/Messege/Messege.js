@@ -1,6 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef } from "react";
 import {
-  StyleSheet,
   View,
   Text,
   TouchableOpacity,
@@ -14,21 +13,24 @@ import {
   TextInput,
   Linking,
   StatusBar,
+  Modal,
+  KeyboardAvoidingView,
+  TouchableWithoutFeedback,
+  Keyboard,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import Icon from "../../assets/icon.svg";
+import Icon from "../../../assets/icon.svg";
 import { useNavigation, useFocusEffect } from "@react-navigation/native";
 import { useTranslation } from "react-i18next";
 import * as Notifications from "expo-notifications";
-import { supabase } from "../../providers/supabaseClient";
+import { supabase } from "../../../providers/supabaseClient";
 import { parseISO, format } from "date-fns";
 import { uk, enUS } from "date-fns/locale";
-import ConsultationCompletionModal from "../../components/ConsultationCompletionModal";
+import ConsultationCompletionModal from "../../../components/ConsultationCompletionModal";
+import { styles } from "./Messege.style";
 
-const { width, height } = Dimensions.get("window");
-const scale = (size) => (width / 375) * size;
-const verticalScale = (size) => (height / 812) * size;
-const moderateScale = (size, factor = 0.5) => size + (scale(size) - size) * factor;
+const { width } = Dimensions.get("window");
+const moderateScale = (size, factor = 0.5) => size + (((width / 375) * size) - size) * factor;
 
 export default function DoctorMessages() {
   const navigation = useNavigation();
@@ -44,9 +46,16 @@ export default function DoctorMessages() {
   const [isModalVisible, setIsModalVisible] = useState(false);
   const [selectedMessageForCompletion, setSelectedMessageForCompletion] = useState(null);
 
+  const [isFeedbackModalVisible, setIsFeedbackModalVisible] = useState(false);
+  const [feedbackMessageRef, setFeedbackMessageRef] = useState(null);
+  const [feedbackConducted, setFeedbackConducted] = useState(true);
+  const [feedbackOnTime, setFeedbackOnTime] = useState(true);
+  const [feedbackText, setFeedbackText] = useState("");
+  const [submittingFeedback, setSubmittingFeedback] = useState(false);
+
   const notificationReceivedListener = useRef(null);
   const locale = i18n.language === "uk" ? uk : enUS;
-
+  
   const handleBackPress = () => {
     navigation.goBack();
   };
@@ -90,7 +99,7 @@ export default function DoctorMessages() {
         if (bookingIds.length > 0) {
           const { data: freshBookings } = await supabase
             .from("patient_bookings")
-            .select("id, meet_link, status, is_paid, status_meet, doctor_feedback")
+            .select("id, meet_link, status, is_paid, status_meet, doctor_feedback, consultation_conducted, consultation_started_on_time, patient_id, booking_date, booking_time_slot, consultation_duration_minutes")
             .in("id", bookingIds);
 
           if (freshBookings) {
@@ -114,14 +123,14 @@ export default function DoctorMessages() {
             processedBookingIds.add(bookingId);
           }
 
-          const messageType = rawData.type || notif.type || "general";
+          const messageType = rawData.type || notif.notification_type || "general";
           const freshBooking = bookingId ? (bookingsMap[bookingId] || {}) : {};
           
-          const actualStatus = freshBooking.status || rawData.status || rawData.payment_status || "pending";
+          const actualStatus = freshBooking.status || rawData.status || "pending";
           const actualMeetLink = freshBooking.meet_link || rawData.meet_link || "";
           const actualIsPaid = freshBooking.is_paid !== undefined ? freshBooking.is_paid : rawData.is_paid;
-          
           const actualStatusMeet = freshBooking.status_meet !== undefined ? freshBooking.status_meet : rawData.status_meet;
+          const actualDoctorFeedback = freshBooking.doctor_feedback !== undefined ? freshBooking.doctor_feedback : rawData.doctor_feedback;
 
           let formattedDate = "", formattedTime = "";
           try {
@@ -129,28 +138,28 @@ export default function DoctorMessages() {
             formattedDate = format(createdAtDate, "PPP", { locale });
             formattedTime = format(createdAtDate, "p", { locale });
           } catch (dateError) {
-             const d = new Date(notif.created_at);
+            const d = new Date(notif.created_at);
             formattedDate = d.toLocaleDateString();
             formattedTime = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
           }
 
           formattedMessages.push({
             id: notif.id,
-            db_id: notif.id,
             title: notif.title,
             body: notif.body,
             date: formattedDate,
             time: formattedTime,
-            is_read: true,
             type: messageType,
             rawData: { 
                 ...rawData, 
+                ...freshBooking,
                 status: actualStatus, 
                 meet_link: actualMeetLink,
                 is_paid: actualIsPaid,
                 messageType: messageType,
                 booking_id: bookingId,
-                status_meet: actualStatusMeet 
+                status_meet: actualStatusMeet,
+                doctor_feedback: actualDoctorFeedback
             },
             meetLinkInput: actualMeetLink,
             booking_id: bookingId,
@@ -160,7 +169,7 @@ export default function DoctorMessages() {
         setMessages(formattedMessages);
         await Notifications.setBadgeCountAsync(0);
       } catch (error) {
-        console.error("Error fetching messages:", error.message);
+        Alert.alert(t("error"), error.message);
       } finally {
         if (!isRefreshing) setLoading(false);
         else setRefreshing(false);
@@ -201,11 +210,6 @@ export default function DoctorMessages() {
       if (notificationReceivedListener.current) Notifications.removeNotificationSubscription(notificationReceivedListener.current);
     };
   }, [currentDoctorUserId, fetchMessagesFromSupabase]);
-
-  const markAsRead = useCallback(async (messageId) => {
-    setMessages((prev) => prev.map((msg) => msg.id === messageId ? { ...msg, is_read: true } : msg));
-    await supabase.from("doctor_notifications").update({ is_read: true }).eq("id", messageId);
-  }, []);
 
   const updateBookingStatusAndNotify = useCallback(async (message, newStatus) => {
       let bookingId = message.booking_id;
@@ -386,6 +390,52 @@ export default function DoctorMessages() {
       }
   };
 
+  const openFeedbackModal = (message) => {
+    setFeedbackMessageRef(message);
+    setFeedbackConducted(true);
+    setFeedbackOnTime(true);
+    setFeedbackText("");
+    setIsFeedbackModalVisible(true);
+  };
+
+  const submitFeedbackData = async () => {
+    if (!feedbackMessageRef) return;
+    setSubmittingFeedback(true);
+    
+    const bookingId = feedbackMessageRef.booking_id || feedbackMessageRef.rawData.booking_id;
+    const finalFeedbackText = feedbackText.trim() === "" ? " " : feedbackText.trim();
+
+    try {
+      const { error } = await supabase
+        .from("patient_bookings")
+        .update({
+          consultation_conducted: feedbackConducted,
+          consultation_started_on_time: feedbackOnTime,
+          doctor_feedback: finalFeedbackText
+        })
+        .eq("id", bookingId);
+
+      if (error) throw error;
+
+      setMessages(prev => prev.map(m => m.id === feedbackMessageRef.id ? {
+          ...m,
+          rawData: { 
+              ...m.rawData, 
+              consultation_conducted: feedbackConducted,
+              consultation_started_on_time: feedbackOnTime,
+              doctor_feedback: finalFeedbackText 
+          }
+      } : m));
+
+      Alert.alert(t("success"), "Відгук успішно збережено!");
+      setIsFeedbackModalVisible(false);
+    } catch (err) {
+      Alert.alert(t("error"), err.message);
+    } finally {
+      setSubmittingFeedback(false);
+    }
+  };
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar barStyle="dark-content" backgroundColor="#f0f2f5" />
@@ -403,6 +453,7 @@ export default function DoctorMessages() {
         <ScrollView
           contentContainerStyle={styles.messageList}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#0EB3EB" />}
+          keyboardShouldPersistTaps="handled" 
         >
           {messages.length === 0 ? (
             <View style={styles.emptyMessagesContainer}>
@@ -411,30 +462,24 @@ export default function DoctorMessages() {
             </View>
           ) : (
             messages.map((message) => {
-              const { status, type, is_paid, meet_link, status_meet, messageType } = message.rawData;
+              const { status, type, is_paid, meet_link, status_meet, messageType, doctor_feedback } = message.rawData;
               
+              const isPaymentMsg = messageType === "payment_hold" || type === "payment_hold";
               const isPending = type === "new_booking" && status === "pending";
               const isConfirmed = status === "confirmed";
               const isRejected = status === "rejected";
               const isAdminAnnouncement = type === "admin_announcement";
               const isCompleted = status_meet === true;
+              const isHeld = status === "hold_wait" || isPaymentMsg;
               
-              const isHeld = status === "hold_wait" || messageType === "payment_hold";
-              
-              const canInteractWithLink = (is_paid === true || isHeld) && !isCompleted && !isRejected;
+              const canInteractWithLink = (is_paid === true || isHeld) && !isCompleted && !isRejected && !isPaymentMsg;
 
               let cardStyle = [styles.messageCard];
-              if (isAdminAnnouncement) {
-                cardStyle.push(styles.messageCardAdmin);
-              } else if (isRejected) {
-                cardStyle.push(styles.messageCardRejected);
-              } else if (isCompleted) {
-                cardStyle.push(styles.messageCardCompleted);
-              } else if (is_paid || isConfirmed) {
-                cardStyle.push(styles.messageCardConfirmed);
-              } else if (isHeld) {
-                cardStyle.push(styles.messageCardHeld);
-              }
+              if (isAdminAnnouncement) cardStyle.push(styles.messageCardAdmin);
+              else if (isRejected) cardStyle.push(styles.messageCardRejected);
+              else if (isCompleted) cardStyle.push(styles.messageCardCompleted);
+              else if (isPaymentMsg) cardStyle.push({ borderLeftColor: '#4CAF50', borderLeftWidth: 5, backgroundColor: '#F1F8E9' });
+              else if (is_paid || isConfirmed) cardStyle.push(styles.messageCardConfirmed);
 
               return (
                 <View key={message.id} style={styles.messageGroup}>
@@ -447,85 +492,90 @@ export default function DoctorMessages() {
                     <Text style={styles.messageTitle}>{message.title}</Text>
                     <Text style={styles.messageBody}>{message.body}</Text>
 
-                    {isAdminAnnouncement && (
-                      <View style={styles.adminMessageIndicator}>
-                        <Ionicons name="information-circle-outline" size={moderateScale(18)} color="#2196F3" />
-                        <Text style={styles.adminMessageText}>{t("admin_announcement_label")}</Text>
-                      </View>
-                    )}
-
                     {!isAdminAnnouncement && (
                         <>
-                             {isHeld && !isCompleted && (
-                                <View style={styles.heldInfoContainer}>
-                                    <Ionicons name="lock-closed-outline" size={moderateScale(16)} color="#FFA000" />
-                                    <Text style={styles.heldInfoText}>{t('funds_are_held') || "Кошти зарезервовано. Ви можете надіслати посилання."}</Text>
-                                </View>
-                             )}
-
-                             {isPending && (
-                                 <View style={styles.bookingActionButtons}>
-                                      <TouchableOpacity style={[styles.actionButtonContainer, { backgroundColor: '#4CAF50' }]} onPress={() => handleConfirmBooking(message)}>
-                                          <View style={styles.actionButtonGradient}>
-                                              <Ionicons name="checkmark-circle-outline" size={20} color="#FFF"/>
-                                              <Text style={styles.actionButtonText}>{t("confirm")}</Text>
-                                          </View>
-                                      </TouchableOpacity>
-                                      <TouchableOpacity style={[styles.actionButtonContainer, { backgroundColor: '#D32F2F' }]} onPress={() => handleRejectBooking(message)}>
-                                          <View style={styles.actionButtonGradient}>
-                                              <Ionicons name="close-circle-outline" size={20} color="#FFF"/>
-                                              <Text style={styles.actionButtonText}>{t("reject")}</Text>
-                                          </View>
-                                      </TouchableOpacity>
-                                 </View>
-                             )}
-
+                            {isPending && (
+                                  <View style={styles.bookingActionButtons}>
+                                        <TouchableOpacity 
+                                            style={[
+                                                styles.actionButtonContainer, 
+                                                { 
+                                                    backgroundColor: '#4CAF50', 
+                                                    paddingVertical: 12, // Додаємо висоту кнопці
+                                                    alignItems: 'center', 
+                                                    justifyContent: 'center' 
+                                                }
+                                            ]} 
+                                            onPress={() => handleConfirmBooking(message)}
+                                        >
+                                            <Text style={styles.actionButtonText} adjustsFontSizeToFit numberOfLines={1}>
+                                                {t("confirm")}
+                                            </Text>
+                                        </TouchableOpacity>
+                                        
+                                        <TouchableOpacity 
+                                            style={[
+                                                styles.actionButtonContainer, 
+                                                { 
+                                                    backgroundColor: '#D32F2F', 
+                                                    paddingVertical: 12, // Додаємо висоту кнопці
+                                                    alignItems: 'center', 
+                                                    justifyContent: 'center' 
+                                                }
+                                            ]} 
+                                            onPress={() => handleRejectBooking(message)}
+                                        >
+                                            <Text style={styles.actionButtonText} adjustsFontSizeToFit numberOfLines={1}>
+                                                {t("reject")}
+                                            </Text>
+                                        </TouchableOpacity>
+                                  </View>
+                              )}
                              {canInteractWithLink && (
                                  <View style={styles.meetLinkInputContainer}>
                                       <TextInput 
                                          style={styles.meetLinkInput}
-                                         placeholder={t("enter_meet_link_placeholder") || "https://meet.google.com/..."}
+                                         placeholder={t("enter_meet_link_placeholder")}
                                          value={message.meetLinkInput}
                                          onChangeText={(text) => setMessages(prev => prev.map(m => m.id === message.id ? { ...m, meetLinkInput: text } : m))}
                                          autoCapitalize="none"
                                       />
-                                      <TouchableOpacity 
-                                         style={styles.sendMeetLinkButton} 
-                                         onPress={() => handleSendMeetLink(message)}
-                                      >
-                                          <View style={[styles.sendMeetLinkButtonGradient, { backgroundColor: '#0EB3EB' }]}>
-                                              <Ionicons name="send" size={18} color="#FFF" />
-                                          </View>
+                                      <TouchableOpacity style={styles.sendMeetLinkButton} onPress={() => handleSendMeetLink(message)}>
+                                          <Ionicons name="send" size={18} color="#FFF" />
                                       </TouchableOpacity>
                                  </View>
                              )}
 
-                             {meet_link && meet_link.length > 5 && (
+                             {meet_link && meet_link.length > 5 && !isCompleted && !isRejected && !isPaymentMsg && (
                                 <TouchableOpacity style={[styles.meetLinkButton, { backgroundColor: '#34A853' }]} onPress={() => Linking.openURL(meet_link)}>
-                                    <View style={styles.meetLinkButtonGradient}>
-                                        <Ionicons name="videocam-outline" size={20} color="#FFF" style={{marginRight: 8}}/>
-                                        <Text style={styles.meetLinkButtonText}>{t("join_meet")}</Text>
-                                    </View>
+                                    <Ionicons name="videocam-outline" size={20} color="#FFF" style={{marginRight: 8}}/>
+                                    <Text style={styles.meetLinkButtonText}>{t("join_meet")}</Text>
                                 </TouchableOpacity>
                              )}
 
                              {canInteractWithLink && meet_link && meet_link.length > 5 && (
                                  <TouchableOpacity style={[styles.completeConsultationButton, { backgroundColor: '#FFC107' }]} onPress={() => handleCompleteConsultation(message)}>
-                                      <View style={styles.completeConsultationButtonGradient}>
-                                         <Text style={styles.completeConsultationButtonText}>{t("complete_consultation")}</Text>
-                                      </View>
+                                      <Text style={styles.completeConsultationButtonText}>{t("complete_consultation")}</Text>
                                  </TouchableOpacity>
                              )}
 
                              {isCompleted && (
-                                 <View style={styles.consultationCompletedIndicator}>
-                                     <Ionicons name="checkmark-done-circle" size={moderateScale(18)} color="#00897B" />
-                                     <Text style={styles.consultationCompletedText}>{t("consultation_completed_indicator")}</Text>
-                                 </View>
-                             )}
-
-                             {isRejected && (
-                                 <Text style={[styles.statusText, styles.rejectedText]}>{t("booking_status_rejected")}</Text>
+                                 <>
+                                     <View style={styles.consultationCompletedIndicator}>
+                                         <Ionicons name="checkmark-done-circle" size={18} color="#00897B" />
+                                         <Text style={styles.consultationCompletedText}>{t("consultation_completed_indicator")}</Text>
+                                     </View>
+                                     {!doctor_feedback ? (
+                                         <TouchableOpacity style={styles.leaveFeedbackButton} onPress={() => openFeedbackModal(message)}>
+                                             <Text style={styles.leaveFeedbackButtonText}>{t("leave_feedback")}</Text>
+                                         </TouchableOpacity>
+                                     ) : (
+                                         <View style={styles.feedbackLeftButton}>
+                                             <Ionicons name="checkmark-circle" size={18} color="#757575" />
+                                             <Text style={styles.feedbackLeftButtonText}>{t("feedback_left")}</Text>
+                                         </View>
+                                     )}
+                                 </>
                              )}
                         </>
                     )}
@@ -536,79 +586,47 @@ export default function DoctorMessages() {
           )}
         </ScrollView>
       )}
-      
-      <ConsultationCompletionModal
-        isVisible={isModalVisible}
-        onClose={() => setIsModalVisible(false)}
-        onSubmit={handleModalSubmit}
-        isLoading={loadingCompletion}
-      />
+
+      <Modal visible={isFeedbackModalVisible} transparent animationType="fade" onRequestClose={() => setIsFeedbackModalVisible(false)}>
+        <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
+          <KeyboardAvoidingView style={styles.modalOverlay} behavior={Platform.OS === "ios" ? "padding" : "height"}>
+            <View style={styles.modalContent}>
+              <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+                <Text style={styles.modalTitle}>{t("consultation_feedback")}</Text>
+                <Text style={styles.questionText}>{t("did_consultation_occur")}</Text>
+                <View style={styles.optionsRow}>
+                  <TouchableOpacity style={[styles.optionBtn, feedbackConducted && styles.optionBtnActive]} onPress={() => setFeedbackConducted(true)}>
+                    <Text style={[styles.optionText, feedbackConducted && styles.optionTextActive]}>{t("yes")}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={[styles.optionBtn, !feedbackConducted && styles.optionBtnActive]} onPress={() => setFeedbackConducted(false)}>
+                    <Text style={[styles.optionText, !feedbackConducted && styles.optionTextActive]}>{t("no")}</Text>
+                  </TouchableOpacity>
+                </View>
+                <Text style={styles.questionText}>{t("did_start_on_time")}</Text>
+                <View style={styles.optionsRow}>
+                  <TouchableOpacity style={[styles.optionBtn, feedbackOnTime && styles.optionBtnActive]} onPress={() => setFeedbackOnTime(true)}>
+                    <Text style={[styles.optionText, feedbackOnTime && styles.optionTextActive]}>{t("yes")}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={[styles.optionBtn, !feedbackOnTime && styles.optionBtnActive]} onPress={() => setFeedbackOnTime(false)}>
+                    <Text style={[styles.optionText, !feedbackOnTime && styles.optionTextActive]}>{t("no")}</Text>
+                  </TouchableOpacity>
+                </View>
+                <TextInput style={styles.modalTextInput} placeholder={t("feedback_placeholder")} value={feedbackText} onChangeText={setFeedbackText} multiline />
+                <View style={styles.modalActions}>
+                  <TouchableOpacity style={styles.modalCancelBtn} onPress={() => setIsFeedbackModalVisible(false)} disabled={submittingFeedback}>
+                    <Text style={styles.modalCancelText}>{t("cancel")}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.modalSubmitBtn} onPress={submitFeedbackData} disabled={submittingFeedback}>
+                    {submittingFeedback ? <ActivityIndicator size="small" color="#FFF" /> : <Text style={styles.modalSubmitText}>{t("submit")}</Text>}
+                  </TouchableOpacity>
+                </View>
+              </ScrollView>
+            </View>
+          </KeyboardAvoidingView>
+        </TouchableWithoutFeedback>
+      </Modal>
+
+      <ConsultationCompletionModal isVisible={isModalVisible} onClose={() => setIsModalVisible(false)} onSubmit={handleModalSubmit} isLoading={loadingCompletion} />
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: "#f0f2f5", paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0 },
-  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: moderateScale(16), paddingVertical: verticalScale(2), backgroundColor: "#f0f2f5" },
-  backButton: { backgroundColor: "#F0F0F0", borderRadius: moderateScale(25), width: 48, height: 48, justifyContent: "center", alignItems: "center" },
-  headerTitle: { fontFamily: "Mont-SemiBold", fontSize: moderateScale(20), color: "#333" },
-  
-  loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#f0f2f5' },
-  messageList: { padding: moderateScale(16), paddingBottom: verticalScale(100) },
-  messageGroup: { marginBottom: verticalScale(20) },
-  
-  dateAndTimestamp: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: verticalScale(8), paddingHorizontal: moderateScale(10) },
-  dateText: { fontFamily: "Mont-Medium", fontSize: moderateScale(13), color: "#777" },
-  timestampText: { fontFamily: "Mont-Regular", fontSize: moderateScale(11), color: "#999" },
-  
-  messageCard: { borderRadius: moderateScale(12), padding: moderateScale(18), backgroundColor: '#FFF', shadowColor: "#000", shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.15, shadowRadius: 8, elevation: 5, position: 'relative', overflow: 'hidden', borderWidth: 1.5, borderColor: '#e0e0e0', borderLeftWidth: 5 },
-  
-  messageCardRead: { borderLeftColor: '#cccccc' },
-  messageCardConfirmed: { borderLeftColor: '#4CAF50', backgroundColor: '#F1F8E9' },
-  messageCardRejected: { borderLeftColor: '#B71C1C', backgroundColor: '#FFEBEE' },
-  messageCardHeld: { borderLeftColor: '#FFA000', backgroundColor: '#FFF8E1' },
-  messageCardAdmin: { borderLeftColor: '#2196F3', backgroundColor: '#E3F2FD' },
-  messageCardCompleted: { borderLeftColor: '#00897B', backgroundColor: '#E0F2F1', opacity: 0.95 },
-
-  messageTitle: { fontFamily: "Mont-SemiBold", fontSize: moderateScale(16), color: "#222", flexShrink: 1, marginBottom: 5 },
-  messageBody: { fontFamily: "Mont-Regular", fontSize: moderateScale(15), color: "#555", lineHeight: moderateScale(22), marginBottom: verticalScale(10) },
-  
-  bookingActionButtons: { flexDirection: 'row', justifyContent: 'space-around', marginTop: verticalScale(15) },
-  actionButtonContainer: { flex: 1, marginHorizontal: moderateScale(7), borderRadius: moderateScale(30), overflow: 'hidden' },
-  actionButtonGradient: { paddingVertical: verticalScale(12), paddingHorizontal: moderateScale(18), alignItems: 'center', justifyContent: 'center', borderRadius: moderateScale(30), flexDirection: 'row' },
-  actionButtonText: { color: '#fff', fontFamily: "Mont-SemiBold", fontSize: moderateScale(15), marginLeft: moderateScale(5) },
-  
-  statusText: { fontFamily: "Mont-SemiBold", fontSize: moderateScale(15), marginTop: verticalScale(15), textAlign: 'center' },
-  confirmedText: { color: '#2E7D32' },
-  rejectedText: { color: '#B71C1C' },
-  
-  emptyMessagesContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', marginTop: height * 0.2 },
-  emptyMessagesText: { fontFamily: 'Mont-Bold', fontSize: moderateScale(20), color: '#777', marginBottom: verticalScale(12), textAlign: 'center' },
-  emptyMessagesSubText: { fontFamily: 'Mont-Regular', fontSize: moderateScale(16), color: '#999', textAlign: 'center', paddingHorizontal: moderateScale(30), lineHeight: moderateScale(24) },
-  
-  meetLinkInputContainer: { flexDirection: 'row', alignItems: 'center', marginTop: verticalScale(15), marginBottom: verticalScale(8), borderWidth: 1, borderColor: '#d0d0d0', borderRadius: moderateScale(10), overflow: 'hidden', backgroundColor: '#f9f9f9' },
-  meetLinkInput: { flex: 1, paddingVertical: verticalScale(10), paddingHorizontal: moderateScale(12), fontFamily: "Mont-Regular", fontSize: moderateScale(15), color: '#333' },
-  sendMeetLinkButton: { padding: moderateScale(0) },
-  sendMeetLinkButtonGradient: { paddingVertical: verticalScale(12), paddingHorizontal: moderateScale(15), alignItems: 'center', justifyContent: 'center', flexDirection: 'row', borderRadius: moderateScale(10) },
-  sendMeetLinkButtonText: { color: '#fff', fontFamily: "Mont-SemiBold", fontSize: moderateScale(14) },
-  
-  meetLinkButton: { marginTop: verticalScale(15), borderRadius: moderateScale(10), overflow: 'hidden', alignSelf: 'stretch', marginHorizontal: moderateScale(0) },
-  meetLinkButtonGradient: { paddingVertical: verticalScale(12), paddingHorizontal: moderateScale(15), alignItems: 'center', justifyContent: 'center', borderRadius: moderateScale(10), flexDirection: 'row' },
-  meetLinkButtonText: { color: '#fff', fontFamily: "Mont-SemiBold", fontSize: moderateScale(15) },
-  
-  completeConsultationButton: { marginTop: verticalScale(15), borderRadius: moderateScale(10), overflow: 'hidden', alignSelf: 'stretch', marginHorizontal: moderateScale(0) },
-  completeConsultationButtonGradient: { paddingVertical: verticalScale(12), paddingHorizontal: moderateScale(15), alignItems: 'center', justifyContent: 'center', borderRadius: moderateScale(10) },
-  completeConsultationButtonText: { color: '#fff', fontFamily: "Mont-SemiBold", fontSize: moderateScale(15) },
-  
-  consultationCompletedIndicator: { flexDirection: 'row', alignItems: 'center', marginTop: verticalScale(15), paddingVertical: verticalScale(10), paddingHorizontal: moderateScale(15), backgroundColor: 'rgba(0, 137, 123, 0.1)', borderRadius: moderateScale(10), borderWidth: 1, borderColor: 'rgba(0, 137, 123, 0.3)' },
-  consultationCompletedText: { fontFamily: "Mont-SemiBold", fontSize: moderateScale(15), color: '#00695C', marginLeft: moderateScale(8) },
-  
-  adminMessageIndicator: { flexDirection: 'row', alignItems: 'center', marginTop: verticalScale(10), paddingVertical: verticalScale(5), paddingHorizontal: moderateScale(10), backgroundColor: 'rgba(33, 150, 243, 0.1)', borderRadius: moderateScale(8), alignSelf: 'flex-start' },
-  adminMessageText: { fontFamily: "Mont-SemiBold", fontSize: moderateScale(13), color: '#2196F3', marginLeft: moderateScale(5) },
-  
-  heldInfoContainer: { flexDirection: 'row', alignItems: 'center', marginTop: verticalScale(10), padding: moderateScale(10), backgroundColor: '#FFF3E0', borderRadius: moderateScale(8) },
-  heldInfoText: { fontFamily: 'Mont-Medium', fontSize: moderateScale(13), color: '#EF6C00', marginLeft: 8, flexShrink: 1 },
-
-  markAsReadButton: { marginTop: verticalScale(12), alignItems: 'flex-end' },
-  markAsReadButtonText: { fontSize: moderateScale(13), color: '#2196F3', fontFamily: 'Mont-SemiBold' },
-});

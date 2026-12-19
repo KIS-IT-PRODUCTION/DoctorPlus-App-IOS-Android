@@ -8,7 +8,6 @@ import {
 const { width, height } = Dimensions.get("window");
 const isLargeScreen = width > 768;
 const scale = (size) => (width / 375) * size;
-const verticalScale = (size) => (height / 812) * size;
 const moderateScale = (size, factor = 0.5) =>
   size + (scale(size) - size) * factor;
 

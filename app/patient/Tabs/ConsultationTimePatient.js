@@ -7,7 +7,7 @@ import {
 import { useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
-import { supabase } from '../providers/supabaseClient';
+import { supabase } from '../../../providers/supabaseClient';
 import { LinearGradient } from 'expo-linear-gradient';
 import { DateTime } from 'luxon';
 import Constants from 'expo-constants'; // Імпортуємо Constants
@@ -97,12 +97,12 @@ const ConsultationTimePatient = ({ route }) => {
         setPatientId(currentPatientId);
 
         const todayDateStringUTC = DateTime.utc().toISODate();
-        const [patientProfileRes, doctorAvailRes, bookingsRes, doctorCostRes] = await Promise.all([
-            supabase.from('profiles').select('full_name, country_timezone').eq('user_id', currentPatientId).single(),
-            supabase.from('doctor_availability').select('date, time_slot').eq('doctor_id', doctorId).gte('date', todayDateStringUTC),
-            supabase.from('patient_bookings').select('booking_date, booking_time_slot, patient_id').eq('doctor_id', doctorId).gte('booking_date', todayDateStringUTC),
-            supabase.from('anketa_doctor').select('consultation_cost').eq('user_id', doctorId).single()
-        ]);
+const [patientProfileRes, doctorAvailRes, bookingsRes, doctorCostRes] = await Promise.all([
+    supabase.from('profiles').select('full_name, country_timezone').eq('user_id', currentPatientId).single(),
+    supabase.from('doctor_availability').select('date, time_slot').eq('doctor_id', doctorId).gte('date', todayDateStringUTC),
+    supabase.from('patient_bookings').select('booking_date, booking_time_slot, patient_id').eq('doctor_id', doctorId).gte('booking_date', todayDateStringUTC).eq('is_deleted', false), // <--- ВИПРАВЛЕНО
+    supabase.from('anketa_doctor').select('consultation_cost').eq('user_id', doctorId).single()
+]);
         
         if(patientProfileRes.data) setPatientProfile(patientProfileRes.data);
 
@@ -169,7 +169,7 @@ const ConsultationTimePatient = ({ route }) => {
   const bookSelectedSlots = () => {
     if (!selectedSlot) return Alert.alert(t('no_slot_selected'), t('please_select_a_slot_to_book'));
     if (doctorConsultationCost > 0) {
-        Alert.alert(t('confirm_booking'), `${t('are_you_sure_you_want_to_book_for')} $${doctorConsultationCost.toFixed(2)}?`,
+        Alert.alert(t('confirm_booking'), `${t('are_you_sure_you_want_to_book_for')} $${doctorConsultationCost.toFixed(2)}.`,
             [{ text: t('cancel'), style: 'cancel' }, { text: t('confirm'), onPress: processBooking }]
         );
     } else {

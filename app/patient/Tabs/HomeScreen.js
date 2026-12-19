@@ -21,7 +21,7 @@ import { useTranslation } from "react-i18next";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MotiView, AnimatePresence } from "moti";
-import Icon from "../assets/icon.svg";
+import Icon from "../../../assets/icon.svg";
 import * as Haptics from 'expo-haptics';
 
 const { width, height } = Dimensions.get("window");

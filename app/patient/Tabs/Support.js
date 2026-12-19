@@ -17,10 +17,10 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { useNavigation, useFocusEffect } from "@react-navigation/native";
 import { useTranslation } from "react-i18next";
-import Icon from "../assets/icon.svg";
-import TabBar from "../components/TopBar.js";
-import { supabase } from "../providers/supabaseClient";
-import { useAuth } from "../providers/AuthProvider";
+import Icon from "../../../assets/icon.svg";
+import TabBar from "../../../components/TopBar.js";
+import { supabase } from "../../../providers/supabaseClient";
+import { useAuth } from "../../../providers/AuthProvider";
 
 const { width } = Dimensions.get("window");
 

@@ -17,15 +17,14 @@ import {
 import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { useTranslation } from "react-i18next";
-import { supabase } from "../providers/supabaseClient";
-import Icon from "../assets/icon.svg";
+import { supabase } from "../../../providers/supabaseClient";
+import Icon from "../../../assets/icon.svg";
 
-// ВАЖЛИВО: npm install react-native-image-zoom-viewer
+// ✅ ЗМІНА 1: імпортуємо повний список + завантажувач з Supabase
+// Видалено локальний хардкод з 6 спеціальностей внизу файлу
+import { specializations as specializationsProxy, loadSpecializations, getSpecName } from "../../doctor/constant/specializations.js";
+
 import ImageViewer from "react-native-image-zoom-viewer";
-
-// ---
-// ### Утиліти
-// ---
 
 const { width, height } = Dimensions.get("window");
 const scale = (size) => (width / 375) * size;
@@ -36,7 +35,6 @@ const COUNTRY_FLAGS_MAP = {
   "EN": "🇬🇧",
   "UK": "🇺🇦",
 };
-
 
 const ValueBox = ({ children, isTextValue = true }) => {
   const { t } = useTranslation();
@@ -92,10 +90,6 @@ const LanguageFlags = ({ languages }) => {
   );
 };
 
-// ---
-// ### Основний компонент Profile
-// ---
-
 const Profile = ({ route }) => {
   const navigation = useNavigation();
   const { t, i18n } = useTranslation();
@@ -106,50 +100,38 @@ const Profile = ({ route }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  // Лоадери фото (для аватара)
   const [loadingAvatar, setLoadingAvatar] = useState(true);
   const [avatarError, setAvatarError] = useState(false);
 
-  // Viewer
   const [isImageViewerVisible, setIsImageViewerVisible] = useState(false);
   const [currentImageUrls, setCurrentImageUrls] = useState([]);
   const [startImageIndex, setStartImageIndex] = useState(0);
 
-  // --- Утиліта для отримання масиву URL ---
-  // Вона розпізнає і JSON-масиви, і звичайні рядки
+  // ✅ ЗМІНА 2: стейт для актуального списку спеціальностей з Supabase
+  const [specializationList, setSpecializationList] = useState([...specializationsProxy]);
+
   const extractImageUrls = useCallback((data) => {
     if (!data) return [];
-    
-    // Якщо це масив (хоча з Supabase приходить string/json)
     if (Array.isArray(data)) return data.filter(url => typeof url === 'string' && url.includes('http'));
-
     try {
-      // Спробуємо розпарсити JSON
       const parsed = JSON.parse(data);
       if (Array.isArray(parsed)) {
         return parsed.filter(url => typeof url === 'string' && url.includes('http'));
       }
     } catch (e) {
-      // Якщо це не JSON, а просто рядок URL
-      if (typeof data === 'string' && data.includes('http')) {
-        return [data];
-      }
+      if (typeof data === 'string' && data.includes('http')) return [data];
     }
     return [];
   }, []);
 
-  // --- Форматування ---
-  const formatYearsText = useCallback(
-    (years) => {
-      if (years === null || years === undefined || isNaN(years) || years < 0) {
-        return t("not_specified");
-      }
-      return `${years} ${t("years_experience")}`; 
-    },
-    [t]
-  );
+  const formatYearsText = useCallback((years) => {
+    if (years === null || years === undefined || isNaN(years) || years < 0) {
+      return t("not_specified");
+    }
+    return `${years} ${t("years_experience")}`;
+  }, [t]);
 
-  // --- Завантаження даних ---
+  // ✅ ЗМІНА 3: завантажуємо спеціальності разом з профілем лікаря
   const fetchDoctorData = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -162,11 +144,18 @@ const Profile = ({ route }) => {
     }
 
     try {
-      const { data, error: fetchError } = await supabase
-        .from("anketa_doctor")
-        .select("*, diploma_url, certificate_photo_url, consultation_cost, experience_years")
-        .eq("user_id", doctorId)
-        .single();
+      // Завантажуємо паралельно: профіль лікаря + список спеціальностей
+      const [{ data, error: fetchError }, loadedSpecs] = await Promise.all([
+        supabase
+          .from("anketa_doctor")
+          .select("*, diploma_url, certificate_photo_url, consultation_cost, experience_years")
+          .eq("user_id", doctorId)
+          .single(),
+        loadSpecializations(),
+      ]);
+
+      // Оновлюємо список спеціальностей
+      setSpecializationList([...loadedSpecs]);
 
       if (fetchError) {
         if (fetchError.code === "PGRST116") {
@@ -219,21 +208,27 @@ const Profile = ({ route }) => {
     [getParsedArray]
   );
 
+  // ✅ ЗМІНА 4: getSpecializations використовує specializationList (з Supabase)
+  // Пріоритет відображення: name_uk (з БД) → t(nameKey) (i18n) → сам ключ
   const getSpecializations = useCallback(
     (specializationData) => {
       const parsedSpecs = getParsedArray(specializationData);
-      if (parsedSpecs.length > 0) {
-        const mappedSpecs = specializations
-          .filter((spec) => parsedSpecs.includes(spec.value))
-          .map((spec) => t(spec.nameKey));
-        return mappedSpecs.length > 0 ? mappedSpecs.join(", ") : parsedSpecs.join(", ");
-      }
-      return t("not_specified");
+      if (parsedSpecs.length === 0) return t("not_specified");
+
+      const mapped = parsedSpecs.map(value => {
+        // Прибираємо старий префікс categories. якщо є
+        const cleanValue = value.replace('categories.', '');
+        const spec = specializationList.find(s => s.value === cleanValue);
+        if (!spec) return cleanValue; // невідома спеціальність — показуємо ключ
+        // Якщо є name_uk з БД — показуємо його, інакше i18n переклад
+        return getSpecName(spec, i18n.language, t);
+      });
+
+      return mapped.join(", ");
     },
-    [getParsedArray, t]
+    [specializationList, getParsedArray, t]
   );
 
-  // --- Відкриття Viewer ---
   const openImageViewer = (urls, startIndex = 0) => {
     if (urls && urls.length > 0) {
       const formattedUrls = urls.map(url => ({ url }));
@@ -243,10 +238,8 @@ const Profile = ({ route }) => {
     }
   };
 
-  // --- Компонент для секції з документами (Галерея) ---
   const DocumentSection = ({ title, data, placeholder }) => {
     const urls = extractImageUrls(data);
-
     return (
       <View style={styles.sectionContainer}>
         <Text style={styles.sectionHeader}>{title}</Text>
@@ -258,11 +251,7 @@ const Profile = ({ route }) => {
                 style={styles.imageWrapper}
                 onPress={() => openImageViewer(urls, index)}
               >
-                <Image
-                  source={{ uri: url }}
-                  style={styles.certificateImage}
-                  resizeMode="cover"
-                />
+                <Image source={{ uri: url }} style={styles.certificateImage} resizeMode="cover" />
               </TouchableOpacity>
             ))}
           </ScrollView>
@@ -331,7 +320,6 @@ const Profile = ({ route }) => {
       <ScrollView style={styles.scrollViewContent}>
         <View style={styles.doctorMainInfo}>
           
-          {/* АВАТАР */}
           <TouchableOpacity 
             style={styles.avatarContainer}
             onPress={() => !avatarError && avatar_url && openImageViewer([avatar_url])}
@@ -346,10 +334,7 @@ const Profile = ({ route }) => {
                   source={{ uri: avatar_url }}
                   style={styles.avatar}
                   onLoadEnd={() => setLoadingAvatar(false)}
-                  onError={() => {
-                    setLoadingAvatar(false);
-                    setAvatarError(true);
-                  }}
+                  onError={() => { setLoadingAvatar(false); setAvatarError(true); }}
                 />
               </>
             ) : (
@@ -361,18 +346,25 @@ const Profile = ({ route }) => {
           </TouchableOpacity>
 
           <Text style={styles.doctorName}>{full_name || t("not_specified")}</Text>
+
           <Text style={styles.inputLabel}>{t("country")}</Text>
           <ValueBox>{country || t("not_specified")}</ValueBox>
+
           <Text style={styles.inputLabel}>{t("communication_language")}</Text>
           <ValueBox isTextValue={false}>
             <LanguageFlags languages={processCommunicationLanguages(communication_languages)} />
           </ValueBox>
+
+          {/* ✅ ЗМІНА 5: спеціалізації відображаються з перекладом/name_uk з БД */}
           <Text style={styles.inputLabel}>{t("specialization")}</Text>
           <ValueBox>{getSpecializations(specialization)}</ValueBox>
+
           <Text style={styles.inputLabel}>{t("work_experience")}</Text>
           <ValueBox>{experience_years ? `${experience_years} ${t("years_plural_genitive")}` : t("not_specified")}</ValueBox>
+
           <Text style={styles.inputLabel}>{t("work_location")}</Text>
           <ValueBox>{work_location || t("not_specified")}</ValueBox>
+
           <Text style={styles.inputLabel}>{t("consultation_cost")}</Text>
           <ValueBox>{consultation_cost ? `$${consultation_cost}` : t("not_specified")}</ValueBox>
         </View>
@@ -393,23 +385,19 @@ const Profile = ({ route }) => {
           <Text style={styles.sectionContent}>{achievements || t("not_specified")}</Text>
         </View>
 
-        {/* СЕРТИФІКАТИ (Галерея) */}
         <DocumentSection 
           title={t("certificate_photo")} 
           data={certificate_photo_url} 
           placeholder={t("no_certificate_photo")} 
         />
 
-        {/* ДИПЛОМИ (Галерея) */}
         <DocumentSection 
           title={t("diploma_photo")} 
           data={diploma_url} 
           placeholder={t("no_diploma_photo")} 
         />
-
       </ScrollView>
 
-      {/* MODAL Viewer */}
       <Modal 
         visible={isImageViewerVisible} 
         transparent={true} 
@@ -434,22 +422,13 @@ const Profile = ({ route }) => {
           )}
         />
       </Modal>
-
     </SafeAreaView>
   );
 };
 
-// --- Спеціалізації ---
-const specializations = [
-  { value: "general_practitioner", nameKey: "general_practitioner" },
-  { value: "pediatrician", nameKey: "pediatrician" },
-  { value: "therapist", nameKey: "therapist" },
-  { value: "surgeon", nameKey: "surgeon" },
-  { value: "cardiologist", nameKey: "cardiologist" },
-  { value: "neurologist", nameKey: "neurologist" },
-];
+// ✅ ЗМІНА 6: локальний хардкод specializations ВИДАЛЕНО
+// Тепер використовується повний список з '../constant/specializations.js'
 
-// --- Styles ---
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
@@ -487,22 +466,8 @@ const styles = StyleSheet.create({
   sectionContainer: { backgroundColor: "#E3F2FD", borderRadius: 15, padding: 15, marginBottom: 15, elevation: 2 },
   sectionHeader: { fontSize: 18, fontWeight: "bold", marginBottom: 10, borderBottomWidth: 1, borderBottomColor: "#CFD8DC", paddingBottom: 5, fontFamily: "Mont-Bold" },
   sectionContent: { fontSize: 14, lineHeight: 20, fontFamily: "Mont-Regular" },
-  
-  // Стилі для галереї
   galleryContent: { flexDirection: 'row', alignItems: 'center' },
-  imageWrapper: { 
-    width: moderateScale(280), // Фіксована ширина для слайду
-    height: moderateScale(160), 
-    borderRadius: 10, 
-    marginTop: 10, 
-    marginRight: 10,
-    justifyContent: "center", 
-    alignItems: "center", 
-    overflow: "hidden", 
-    borderWidth: 1, 
-    borderColor: "#0EB3EB", 
-    backgroundColor: "#fff" 
-  },
+  imageWrapper: { width: moderateScale(280), height: moderateScale(160), borderRadius: 10, marginTop: 10, marginRight: 10, justifyContent: "center", alignItems: "center", overflow: "hidden", borderWidth: 1, borderColor: "#0EB3EB", backgroundColor: "#fff" },
   certificateImage: { width: "100%", height: "100%", resizeMode: "cover" },
   emptyImage: { width: "100%", height: 200, borderRadius: 10, marginTop: 10, backgroundColor: "#f0f0f0", borderWidth: 1, borderColor: "#ccc", justifyContent: "center", alignItems: "center" },
   emptyImageText: { fontSize: 14, color: "#666", marginTop: 5, fontFamily: "Mont-Regular" },
